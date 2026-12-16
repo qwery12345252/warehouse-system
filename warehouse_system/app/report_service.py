@@ -1,4 +1,5 @@
 import csv
+from decimal import Decimal, ROUND_HALF_UP
 from typing import List
 from app.models import Product
 from app.catalog_service import CatalogService
@@ -9,7 +10,7 @@ class ReportService:
         self.catalog = catalog
 
     def search_products_by_name(self, query: str) -> List[Product]:
-        if not query or not query.strip():
+        if not isinstance(query, str) or not query.strip():
             raise ValueError("Поисковый запрос не может быть пустым.")
         q = query.strip().lower()
         return [p for p in self.catalog.list_all_products() if q in p.name.lower()]
@@ -19,8 +20,12 @@ class ReportService:
             raise KeyError(f"Категория с ID {category_id} не найдена.")
         return [p for p in self.catalog.list_all_products() if p.category_id == category_id]
 
-    def calculate_total_inventory_value(self) -> float:
-        return round(sum(p.price * p.quantity for p in self.catalog.list_all_products()), 2)
+    def calculate_total_inventory_value(self) -> Decimal:
+        total = sum(
+            (p.price * Decimal(p.quantity) for p in self.catalog.list_all_products()),
+            Decimal("0.00"),
+        )
+        return total.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
 
     def export_stock_report_to_csv(self, filepath: str) -> str:
         products = self.catalog.list_all_products()
@@ -36,6 +41,6 @@ class ReportService:
                 status = "ДЕФИЦИТ" if p.is_deficit() else "В норме"
                 writer.writerow([
                     p.product_id, p.name, cat_name, sup_name,
-                    p.price, p.quantity, p.min_stock, status
+                    f"{p.price:.2f}", p.quantity, p.min_stock, status
                 ])
         return filepath

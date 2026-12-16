@@ -1,5 +1,6 @@
-from typing import Dict, List
-from app.models import StockMovement
+from decimal import Decimal, ROUND_HALF_UP
+from typing import Dict, List, Literal, Optional
+from app.models import StockMovement, validate_strict_int
 from app.catalog_service import CatalogService
 
 
@@ -11,6 +12,7 @@ class StockService:
 
     def register_incoming(self, product_id: int, amount: int, note: str = "") -> StockMovement:
         """Оформление поступления товара на склад."""
+        validate_strict_int(amount, "amount")
         product = self.catalog.get_product(product_id)
         product.increase_stock(amount)
         movement = StockMovement(
@@ -26,6 +28,7 @@ class StockService:
 
     def register_outgoing(self, product_id: int, amount: int, note: str = "") -> StockMovement:
         """Оформление списания/отгрузки товара со склада."""
+        validate_strict_int(amount, "amount")
         product = self.catalog.get_product(product_id)
         product.decrease_stock(amount)
         movement = StockMovement(
@@ -39,12 +42,31 @@ class StockService:
         self.movements.append(movement)
         return movement
 
+    def delete_product_safe(self, product_id: int) -> None:
+        """Безопасное удаление товара с проверкой отсутствия истории движений."""
+        has_history = any(m.product_id == product_id for m in self.movements)
+        self.catalog.delete_product(product_id, has_movements=has_history)
+
+    def get_movements_history(
+        self,
+        product_id: Optional[int] = None,
+        movement_type: Optional[Literal["in", "out"]] = None,
+    ) -> List[StockMovement]:
+        """Просмотр и фильтрация истории движений по товару и типу операции."""
+        if product_id is not None:
+            validate_strict_int(product_id, "product_id")
+        if movement_type is not None and movement_type not in ("in", "out"):
+            raise ValueError("Тип операции для фильтрации должен быть 'in' или 'out'.")
+
+        result = self.movements
+        if product_id is not None:
+            result = [m for m in result if m.product_id == product_id]
+        if movement_type is not None:
+            result = [m for m in result if m.movement_type == movement_type]
+        return list(result)
+
     # --- КЛЮЧЕВОЙ АЛГОРИТМ №1: Расчёт остатков по журналу операций ---
     def calculate_stock_from_history(self, product_id: int) -> Dict[str, int | bool]:
-        """
-        Пересчитывает остаток товара на основе всей истории поступлений и списаний,
-        сверяет его с текущим остатком в карточке товара.
-        """
         product = self.catalog.get_product(product_id)
         total_in = 0
         total_out = 0
@@ -58,7 +80,9 @@ class StockService:
 
         calculated_balance = total_in - total_out
         if calculated_balance < 0:
-            raise RuntimeError(f"Нарушение целостности журнала для товара ID {product_id}: отрицательный расчётный остаток.")
+            raise RuntimeError(
+                f"Нарушение целостности журнала для товара ID {product_id}: отрицательный расчётный остаток."
+            )
 
         return {
             "product_id": product_id,
@@ -70,13 +94,10 @@ class StockService:
         }
 
     # --- КЛЮЧЕВОЙ АЛГОРИТМ №2: Выявление дефицита и расчёт потребности к закупке ---
-    def detect_deficit(self, target_multiplier: float = 1.5) -> List[dict]:
-        """
-        Анализирует товары на складе и выявляет позиции с дефицитом (quantity < min_stock).
-        Рассчитывает рекомендуемый объём заказа до целевого уровня (min_stock * target_multiplier)
-        и сортирует по критичности (от нулевых остатков к частичному дефициту).
-        """
-        if target_multiplier < 1.0:
+    def detect_deficit(self, target_multiplier: Decimal = Decimal("1.5")) -> List[dict]:
+        if isinstance(target_multiplier, float):
+            raise TypeError("Используйте Decimal вместо float для target_multiplier.")
+        if target_multiplier < Decimal("1.0"):
             raise ValueError("Коэффициент целевого запаса не может быть меньше 1.0.")
 
         products = self.catalog.list_all_products()
@@ -87,9 +108,13 @@ class StockService:
         for product in products:
             if product.is_deficit():
                 shortage = product.min_stock - product.quantity
-                target_stock = int(round(product.min_stock * target_multiplier))
+                target_stock = int(
+                    (Decimal(product.min_stock) * target_multiplier).to_integral_value(rounding=ROUND_HALF_UP)
+                )
                 recommended_order = max(shortage, target_stock - product.quantity)
-                estimated_cost = round(recommended_order * product.price, 2)
+                estimated_cost = (Decimal(recommended_order) * product.price).quantize(
+                    Decimal("0.01"), rounding=ROUND_HALF_UP
+                )
 
                 priority = "КРИТИЧЕСКИЙ" if product.quantity == 0 else "ВЫСОКИЙ"
 
@@ -105,6 +130,5 @@ class StockService:
                     "priority": priority,
                 })
 
-        # Сортировка: сначала критические (0 на складе), затем по убыванию нехватки
         deficit_items.sort(key=lambda item: (item["current_quantity"] > 0, -item["shortage"]))
         return deficit_items
