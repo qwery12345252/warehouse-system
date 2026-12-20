@@ -1,11 +1,9 @@
 import csv
-from decimal import Decimal, ROUND_HALF_UP
-from typing import List
+from typing import Any, Dict, List
 from app.database import Database
-from app.models import Product, PermissionDeniedError
+from app.models import PermissionDeniedError
 from app.catalog_service import CatalogService
 from app.auth_service import AuthService
-
 
 class ReportService:
     def __init__(self, db: Database, catalog: CatalogService, auth: AuthService):
@@ -13,41 +11,70 @@ class ReportService:
         self.catalog = catalog
         self.auth = auth
 
-    def search_products_by_name(self, query: str) -> List[Product]:
-        self.auth._require_auth()
-        if not isinstance(query, str) or not query.strip():
-            raise ValueError("Поисковый запрос не может быть пустым.")
-        q = query.strip().lower()
-        return [p for p in self.catalog.list_all_products() if q in p.name.lower()]
-
-    def calculate_total_inventory_value(self) -> Decimal:
+    def _require_exporter(self):
         user = self.auth._require_auth()
         if user.role not in ("admin", "manager"):
-            raise PermissionDeniedError("Финансовая оценка склада доступна только менеджеру и администратору.")
-        total = sum(
-            (p.price * Decimal(p.quantity) for p in self.catalog.list_all_products()),
-            Decimal("0.00"),
-        )
-        return total.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+            raise PermissionDeniedError("Экспорт отчётов доступен только администратору и менеджеру.")
+        return user
 
-    def export_stock_report_to_csv(self, filepath: str) -> str:
-        user = self.auth._require_auth()
-        if user.role not in ("admin", "manager"):
-            raise PermissionDeniedError("Экспорт отчёта в CSV доступен только менеджеру и администратору.")
-
-        products = self.catalog.list_all_products()
-        with self.db.connect() as conn:
-            cats = {r["id"]: r["name"] for r in conn.execute("SELECT id, name FROM categories").fetchall()}
-            sups = {r["id"]: r["name"] for r in conn.execute("SELECT id, name FROM suppliers").fetchall()}
-
-        with open(filepath, mode="w", newline="", encoding="utf-8-sig") as file:
-            writer = csv.writer(file, delimiter=";")
-            writer.writerow(["ID", "Наименование", "Категория", "Поставщик", "Цена", "Остаток", "Мин. порог", "Статус"])
-            for p in products:
-                status = "ДЕФИЦИТ" if p.is_deficit() else "В норме"
+    def export_products_list_csv(self, items: List[Dict[str, Any]], filepath: str, report_label: str = "Каталог") -> str:
+        user = self._require_exporter()
+        try:
+            with open(filepath, mode="w", newline="", encoding="utf-8-sig") as f:
+                writer = csv.writer(f, delimiter=";")
                 writer.writerow([
-                    p.product_id, p.name, cats[p.category_id], sups[p.supplier_id],
-                    f"{p.price:.2f}", p.quantity, p.min_stock, status
+                    "ID товара", "Наименование", "Категория", "Поставщик",
+                    "Цена (руб.)", "Текущий остаток", "Мин. порог", "Общая стоимость (руб.)", "Статус"
                 ])
-        self.auth.log_action(user.user_id, "EXPORT_CSV", f"Экспортирован отчёт в {filepath}")
+                for item in items:
+                    writer.writerow([
+                        item["id"],
+                        item["name"],
+                        item["category_name"],
+                        item["supplier_name"],
+                        f"{item['price']:.2f}",
+                        item["quantity"],
+                        item["min_stock"],
+                        f"{item['total_value']:.2f}",
+                        item["status"],
+                    ])
+        except OSError as e:
+            self.auth.log_action(user.user_id, "EXPORT_CSV", f"Ошибка записи {filepath}: {e}", "Report", filepath, "ERROR")
+            raise RuntimeError(f"Не удалось сохранить файл '{filepath}': {e}")
+
+        self.auth.log_action(
+            user.user_id, "EXPORT_CSV", f"Выгружен отчёт '{report_label}' ({len(items)} строк)", "Report", filepath, "SUCCESS"
+        )
+        return filepath
+
+    def export_analytics_csv(self, summary: Dict[str, Any], filepath: str) -> str:
+        user = self._require_exporter()
+        try:
+            with open(filepath, mode="w", newline="", encoding="utf-8-sig") as f:
+                writer = csv.writer(f, delimiter=";")
+                writer.writerow(["Аналитический отчёт склада за период", summary["period"]])
+                writer.writerow(["Показатель", "Значение"])
+                writer.writerow(["Всего позиций (SKU)", summary["total_sku"]])
+                writer.writerow(["Общая стоимость запасов (руб.)", f"{summary['total_inventory_value']:.2f}"])
+                writer.writerow(["Позиций в дефиците", summary["deficit_count"]])
+                writer.writerow(["Поступления за период (шт.)", summary["period_incoming_qty"]])
+                writer.writerow(["Списания за период (шт.)", summary["period_outgoing_qty"]])
+                writer.writerow(["Средняя цена товара (руб.)", f"{summary['average_price']:.2f}"])
+                writer.writerow(["Самый востребованный товар", summary["top_demanded_product"]])
+                writer.writerow([])
+                writer.writerow(["Группировка по категориям"])
+                writer.writerow(["Категория", "Количество товаров", "Суммарный остаток (шт.)", "Стоимость запасов (руб.)"])
+                for cat in summary["categories"]:
+                    writer.writerow([
+                        cat["category"],
+                        cat["sku_count"],
+                        cat["total_qty"],
+                        f"{cat['total_value']:.2f}",
+                    ])
+        except OSError as e:
+            raise RuntimeError(f"Ошибка формирования аналитического отчёта '{filepath}': {e}")
+
+        self.auth.log_action(
+            user.user_id, "EXPORT_ANALYTICS", f"Выгружен аналитический отчёт за {summary['period']}", "Report", filepath, "SUCCESS"
+        )
         return filepath
