@@ -3,6 +3,12 @@ from datetime import datetime
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from typing import Literal, Union
 
+VALID_ROLES = ("admin", "storekeeper", "manager")
+
+
+class PermissionDeniedError(PermissionError):
+    """Исключение при попытке выполнить операцию без соответствующих прав."""
+
 
 def validate_strict_int(value: int, field_name: str, allow_zero: bool = False) -> int:
     if type(value) is not int:
@@ -29,6 +35,36 @@ def to_money(value: Union[Decimal, str, int]) -> Decimal:
 
 
 @dataclass
+class User:
+    user_id: int
+    username: str
+    full_name: str
+    email: str
+    role: Literal["admin", "storekeeper", "manager"]
+    is_active: bool = True
+    created_at: str = field(default_factory=lambda: datetime.now().isoformat(timespec="seconds"))
+
+
+@dataclass
+class Notification:
+    notification_id: int
+    user_id: int
+    event_type: str
+    message: str
+    is_read: bool = False
+    created_at: str = field(default_factory=lambda: datetime.now().isoformat(timespec="seconds"))
+
+
+@dataclass
+class AuditLog:
+    log_id: int
+    user_id: int
+    action: str
+    details: str
+    timestamp: str
+
+
+@dataclass
 class Category:
     category_id: int
     name: str
@@ -39,11 +75,6 @@ class Category:
         if not isinstance(self.name, str) or not self.name.strip():
             raise ValueError("Название категории не может быть пустым.")
         self.name = self.name.strip()
-
-    def rename(self, new_name: str) -> None:
-        if not isinstance(new_name, str) or not new_name.strip():
-            raise ValueError("Новое название категории не может быть пустым.")
-        self.name = new_name.strip()
 
 
 @dataclass
@@ -60,12 +91,6 @@ class Supplier:
         if not isinstance(self.contact_email, str) or "@" not in self.contact_email:
             raise ValueError("Некорректный email поставщика.")
         self.name = self.name.strip()
-
-    def update_contacts(self, email: str, phone: str) -> None:
-        if not isinstance(email, str) or "@" not in email:
-            raise ValueError("Некорректный email поставщика.")
-        self.contact_email = email
-        self.phone = phone
 
 
 @dataclass
@@ -85,28 +110,11 @@ class Product:
         validate_strict_int(self.min_stock, "min_stock", allow_zero=True)
         validate_strict_int(self.quantity, "quantity", allow_zero=True)
 
-        if self.quantity != 0:
-            raise ValueError(
-                "Нельзя создать товар с ненулевым остатком напрямую. "
-                "Оформите поступление через складской журнал (register_incoming)."
-            )
         if not isinstance(self.name, str) or not self.name.strip():
             raise ValueError("Название товара не может быть пустым.")
 
         self.price: Decimal = to_money(self.price)
         self.name = self.name.strip()
-
-    def increase_stock(self, amount: int) -> None:
-        validate_strict_int(amount, "amount")
-        self.quantity += amount
-
-    def decrease_stock(self, amount: int) -> None:
-        validate_strict_int(amount, "amount")
-        if amount > self.quantity:
-            raise ValueError(
-                f"Недостаточно товара '{self.name}' на складе (доступно: {self.quantity}, запрошено: {amount})."
-            )
-        self.quantity -= amount
 
     def is_deficit(self) -> bool:
         return self.quantity < self.min_stock
@@ -116,14 +124,8 @@ class Product:
 class StockMovement:
     movement_id: int
     product_id: int
+    user_id: int
     movement_type: Literal["in", "out"]
     amount: int
-    timestamp: datetime = field(default_factory=datetime.now)
+    timestamp: str = field(default_factory=lambda: datetime.now().isoformat(timespec="seconds"))
     note: str = ""
-
-    def __post_init__(self):
-        validate_strict_int(self.movement_id, "movement_id")
-        validate_strict_int(self.product_id, "product_id")
-        validate_strict_int(self.amount, "amount")
-        if self.movement_type not in ("in", "out"):
-            raise ValueError("Тип операции должен быть 'in' (поступление) или 'out' (списание).")
