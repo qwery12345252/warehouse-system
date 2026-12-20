@@ -44,13 +44,77 @@ class AuthService:
             raise PermissionDeniedError("Доступ разрешён только администратору.")
         return user
 
-    def log_action(self, user_id: int, action: str, details: str = "") -> None:
+    def log_action(
+        self,
+        user_id: Optional[int],
+        action: str,
+        details: str = "",
+        entity_type: str = "System",
+        entity_id: str = "-",
+        status: str = "SUCCESS",
+        old_value: str = "-",
+        new_value: str = "-",
+    ) -> None:
         now = datetime.now().isoformat(timespec="seconds")
         with self.db.connect() as conn:
             conn.execute(
-                "INSERT INTO audit_logs (user_id, action, details, timestamp) VALUES (?, ?, ?, ?)",
-                (user_id, action, details, now),
+                """
+                INSERT INTO audit_logs
+                (user_id, action, entity_type, entity_id, status, old_value, new_value, details, timestamp)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (user_id, action, entity_type, str(entity_id), status, str(old_value), str(new_value), details, now),
             )
+
+    def search_audit_logs(
+        self,
+        username_query: str = "",
+        action_filter: str = "",
+        entity_filter: str = "",
+        status_filter: str = "",
+    ) -> List[AuditLog]:
+        self._require_admin()
+        query = """
+            SELECT a.*, COALESCE(u.username, 'system') AS username
+            FROM audit_logs a
+            LEFT JOIN users u ON a.user_id = u.id
+            WHERE 1=1
+        """
+        params = []
+
+        if username_query.strip():
+            query += " AND LOWER(COALESCE(u.username, 'system')) LIKE ?"
+            params.append(f"%{username_query.strip().lower()}%")
+        if action_filter.strip():
+            query += " AND a.action = ?"
+            params.append(action_filter.strip())
+        if entity_filter.strip():
+            query += " AND a.entity_type = ?"
+            params.append(entity_filter.strip())
+        if status_filter.strip():
+            query += " AND a.status = ?"
+            params.append(status_filter.strip())
+
+        query += " ORDER BY a.id DESC"
+        with self.db.connect() as conn:
+            rows = conn.execute(query, params).fetchall()
+
+        return [
+            AuditLog(
+                log_id=r["id"],
+                user_id=r["user_id"],
+                username=r["username"],
+                action=r["action"],
+                entity_type=r["entity_type"],
+                entity_id=r["entity_id"],
+                status=r["status"],
+                old_value=r["old_value"],
+                new_value=r["new_value"],
+                details=r["details"],
+                timestamp=r["timestamp"],
+            )
+            for r in rows
+        ]
 
     def _row_to_user(self, row: sqlite3.Row) -> User:
         return User(
@@ -96,7 +160,7 @@ class AuthService:
         except sqlite3.IntegrityError:
             raise ValueError(f"Пользователь с логином '{clean_username}' уже существует.")
 
-        self.log_action(uid, "REGISTER", f"Создана учётная запись с ролью {role}")
+        self.log_action(uid, "REGISTER", f"Создана учётная запись с ролью {role}", "User", str(uid))
         self.notifications.create_notification(
             uid, "WELCOME", f"Добро пожаловать, {full_name.strip()}! Ваша роль: {role}."
         )
@@ -115,12 +179,12 @@ class AuthService:
 
         user = self._row_to_user(row)
         self.current_user = user
-        self.log_action(user.user_id, "LOGIN", "Успешный вход в систему")
+        self.log_action(user.user_id, "LOGIN", "Успешный вход в систему", "User", str(user.user_id))
         return user
 
     def logout(self) -> None:
         if self.current_user:
-            self.log_action(self.current_user.user_id, "LOGOUT", "Выход из системы")
+            self.log_action(self.current_user.user_id, "LOGOUT", "Выход из системы", "User", str(self.current_user.user_id))
             self.current_user = None
 
     def update_profile(self, target_user_id: int, full_name: str, email: str) -> User:
@@ -131,18 +195,27 @@ class AuthService:
             raise ValueError("Некорректное имя или email.")
 
         with self.db.connect() as conn:
-            cur = conn.execute(
+            old_row = conn.execute("SELECT * FROM users WHERE id = ?", (target_user_id,)).fetchone()
+            if not old_row:
+                raise KeyError(f"Пользователь ID {target_user_id} не найден.")
+            conn.execute(
                 "UPDATE users SET full_name = ?, email = ? WHERE id = ?",
                 (full_name.strip(), email.strip(), target_user_id),
             )
-            if cur.rowcount == 0:
-                raise KeyError(f"Пользователь ID {target_user_id} не найден.")
             row = conn.execute("SELECT * FROM users WHERE id = ?", (target_user_id,)).fetchone()
 
         updated = self._row_to_user(row)
         if actor.user_id == target_user_id:
             self.current_user = updated
-        self.log_action(actor.user_id, "UPDATE_PROFILE", f"Обновлён профиль пользователя ID {target_user_id}")
+        self.log_action(
+            actor.user_id,
+            "UPDATE_PROFILE",
+            f"Обновлён профиль пользователя ID {target_user_id}",
+            "User",
+            str(target_user_id),
+            old_value=f"{old_row['full_name']} ({old_row['email']})",
+            new_value=f"{full_name.strip()} ({email.strip()})",
+        )
         return updated
 
     def change_password(self, old_password: str, new_password: str) -> None:
@@ -154,7 +227,7 @@ class AuthService:
             new_hash = hash_password(new_password)
             conn.execute("UPDATE users SET password_hash = ? WHERE id = ?", (new_hash, actor.user_id))
 
-        self.log_action(actor.user_id, "CHANGE_PASSWORD", "Пользователь изменил свой пароль")
+        self.log_action(actor.user_id, "CHANGE_PASSWORD", "Пользователь изменил свой пароль", "User", str(actor.user_id))
         self.notifications.create_notification(actor.user_id, "SECURITY", "Ваш пароль был успешно изменён.")
 
     # --- 4. Административная панель ---
@@ -185,14 +258,23 @@ class AuthService:
             if not row:
                 raise KeyError(f"Пользователь ID {target_user_id} не найден.")
 
-            if row["role"] == "admin" and new_role != "admin" and row["is_active"] == 1:
+            old_role = row["role"]
+            if old_role == "admin" and new_role != "admin" and row["is_active"] == 1:
                 if self._count_active_admins() <= 1:
                     raise RuntimeError("Нельзя снять роль администратора с последнего активного администратора.")
 
             conn.execute("UPDATE users SET role = ? WHERE id = ?", (new_role, target_user_id))
             updated_row = conn.execute("SELECT * FROM users WHERE id = ?", (target_user_id,)).fetchone()
 
-        self.log_action(admin.user_id, "CHANGE_ROLE", f"Пользователю ID {target_user_id} назначена роль '{new_role}'")
+        self.log_action(
+            admin.user_id,
+            "CHANGE_ROLE",
+            f"Пользователю ID {target_user_id} изменена роль",
+            "User",
+            str(target_user_id),
+            old_value=old_role,
+            new_value=new_role,
+        )
         self.notifications.create_notification(
             target_user_id, "ROLE_CHANGED", f"Администратор изменил вашу роль на '{new_role}'."
         )
@@ -205,6 +287,7 @@ class AuthService:
             if not row:
                 raise KeyError(f"Пользователь ID {target_user_id} не найден.")
 
+            old_status = "active" if row["is_active"] else "blocked"
             if not is_active and row["role"] == "admin" and row["is_active"] == 1:
                 if self._count_active_admins() <= 1:
                     raise RuntimeError("Нельзя заблокировать последнего активного администратора.")
@@ -212,26 +295,22 @@ class AuthService:
             conn.execute("UPDATE users SET is_active = ? WHERE id = ?", (1 if is_active else 0, target_user_id))
             updated_row = conn.execute("SELECT * FROM users WHERE id = ?", (target_user_id,)).fetchone()
 
+        new_status = "active" if is_active else "blocked"
         status_text = "разблокирован" if is_active else "заблокирован"
-        self.log_action(admin.user_id, "USER_STATUS", f"Пользователь ID {target_user_id} {status_text}")
+        self.log_action(
+            admin.user_id,
+            "USER_STATUS",
+            f"Пользователь ID {target_user_id} {status_text}",
+            "User",
+            str(target_user_id),
+            old_value=old_status,
+            new_value=new_status,
+        )
         return self._row_to_user(updated_row)
 
     def get_user_audit_logs(self, target_user_id: Optional[int] = None) -> List[AuditLog]:
-        self._require_admin()
-        with self.db.connect() as conn:
-            if target_user_id is not None:
-                rows = conn.execute(
-                    "SELECT * FROM audit_logs WHERE user_id = ? ORDER BY id DESC",
-                    (target_user_id,),
-                ).fetchall()
-            else:
-                rows = conn.execute(
-                    "SELECT * FROM audit_logs ORDER BY id DESC"
-                ).fetchall()
-
-        return [
-            AuditLog(r["id"], r["user_id"], r["action"], r["details"], r["timestamp"])
-            for r in rows
+        return self.search_audit_logs() if target_user_id is None else [
+            log for log in self.search_audit_logs() if log.user_id == target_user_id
         ]
 
     def get_users_statistics(self) -> Dict[str, int]:

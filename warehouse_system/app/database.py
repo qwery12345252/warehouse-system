@@ -76,13 +76,19 @@ class Database:
                     FOREIGN KEY (user_id) REFERENCES users(id)
                 );
 
-                CREATE TABLE IF NOT EXISTS audit_logs (
+                                CREATE TABLE IF NOT EXISTS audit_logs (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    user_id INTEGER NOT NULL,
+                    user_id INTEGER,
                     action TEXT NOT NULL,
+                    entity_type TEXT NOT NULL DEFAULT 'System',
+                    entity_id TEXT NOT NULL DEFAULT '-',
+                    status TEXT NOT NULL DEFAULT 'SUCCESS',
+                    old_value TEXT DEFAULT '-',
+                    new_value TEXT DEFAULT '-',
                     details TEXT DEFAULT '',
                     timestamp TEXT NOT NULL,
                     FOREIGN KEY (user_id) REFERENCES users(id)
                 );
+
                 """
             )
