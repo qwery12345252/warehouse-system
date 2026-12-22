@@ -1,0 +1,91 @@
+{% extends "base.html" %}
+{% block content %}
+<h2>Каталог товаров</h2>
+
+<form method="get" style="background: #f8fafc; padding: 10px; border: 1px solid #e2e8f0; margin-bottom: 15px;">
+    <input type="text" name="q" value="{{ q }}" placeholder="Поиск по названию, категории, ID...">
+    <select name="status">
+        <option value="ALL" {% if status_f == 'ALL' %}selected{% endif %}>Все статусы</option>
+        <option value="DEFICIT" {% if status_f == 'DEFICIT' %}selected{% endif %}>Только дефицит</option>
+        <option value="NORMAL" {% if status_f == 'NORMAL' %}selected{% endif %}>В норме</option>
+    </select>
+    <select name="sort_by">
+        <option value="id" {% if sort_by == 'id' %}selected{% endif %}>Сорт: ID</option>
+        <option value="name" {% if sort_by == 'name' %}selected{% endif %}>Сорт: Название</option>
+        <option value="price" {% if sort_by == 'price' %}selected{% endif %}>Сорт: Цена</option>
+        <option value="quantity" {% if sort_by == 'quantity' %}selected{% endif %}>Сорт: Остаток</option>
+    </select>
+    <label><input type="checkbox" name="sort_desc" value="1" {% if sort_desc %}checked{% endif %}> По убыванию</label>
+    <button type="submit">Применить</button>
+    <a href="{{ url_for('catalog_view') }}" style="margin-left: 8px;">Сбросить</a>
+</form>
+
+<details style="margin-bottom: 15px; border: 1px solid #cbd5e1; padding: 10px;">
+    <summary style="cursor: pointer; font-weight: bold;">+ Добавить или редактировать товар</summary>
+    <form method="post" style="margin-top: 10px;">
+        <select name="form_action">
+            <option value="create">Создать новый товар</option>
+            <option value="edit">Редактировать существующий по ID</option>
+        </select>
+        <input type="number" name="product_id" placeholder="ID товара (напр. 140)" required>
+        <input type="text" name="name" placeholder="Наименование" required>
+        <select name="category_id">
+            {% for c in categories %}<option value="{{ c['id'] }}">{{ c['name'] }}</option>{% endfor %}
+        </select>
+        <select name="supplier_id">
+            {% for s in suppliers %}<option value="{{ s['id'] }}">{{ s['name'] }}</option>{% endfor %}
+        </select>
+        <input type="text" name="price" placeholder="Цена (напр. 4500.00)" required>
+        <input type="number" name="min_stock" placeholder="Мин. порог" required>
+        <button type="submit">Сохранить товар</button>
+    </form>
+</details>
+
+<p><b>{{ message }}</b></p>
+
+<form method="post" action="{{ url_for('bulk_action_view') }}">
+    <div style="background: #eff6ff; padding: 10px; border: 1px solid #bfdbfe; margin-bottom: 10px;">
+        <b>Массовые операции с выбранными товарами:</b>
+        <select name="bulk_type">
+            <option value="incoming">Массовое поступление (+ шт.)</option>
+            <option value="category">Массовая смена категории</option>
+        </select>
+        <input type="number" name="amount" placeholder="Кол-во (для прихода)" min="1" style="width: 170px;">
+        <select name="new_category_id">
+            {% for c in categories %}<option value="{{ c['id'] }}">Категория: {{ c['name'] }}</option>{% endfor %}
+        </select>
+        <button type="submit" onclick="return confirm('Подтвердить выполнение массовой операции для выбранных товаров?')">Выполнить для выбранных</button>
+    </div>
+
+    {% if items %}
+    <table>
+        <tr>
+            <th>Выбор</th>
+            <th>ID</th>
+            <th>Наименование</th>
+            <th>Категория</th>
+            <th>Поставщик</th>
+            <th>Цена</th>
+            <th>Остаток</th>
+            <th>Мин. порог</th>
+            <th>Статус</th>
+        </tr>
+        {% for it in items %}
+        <tr>
+            <td><input type="checkbox" name="selected_ids" value="{{ it.id }}"></td>
+            <td>{{ it.id }}</td>
+            <td>{{ it.name }}</td>
+            <td>{{ it.category_name }}</td>
+            <td>{{ it.supplier_name }}</td>
+            <td>{{ "%.2f"|format(it.price) }} руб.</td>
+            <td>{{ it.quantity }}</td>
+            <td>{{ it.min_stock }}</td>
+            <td class="{{ 'badge-def' if it.status == 'ДЕФИЦИТ' else 'badge-ok' }}">{{ it.status }}</td>
+        </tr>
+        {% endfor %}
+    </table>
+    {% else %}
+    <p>Список товаров пуст. Измените параметры фильтрации или добавьте первый товар.</p>
+    {% endif %}
+</form>
+{% endblock %}
