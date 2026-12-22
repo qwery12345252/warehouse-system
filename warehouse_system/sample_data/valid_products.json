@@ -1,0 +1,18 @@
+[
+  {
+    "product_id": 204,
+    "name": "Клавиатура Logitech MX Keys",
+    "category_id": 4,
+    "supplier_id": 1,
+    "price": "10900.00",
+    "min_stock": 8
+  },
+  {
+    "product_id": 205,
+    "name": "Роутер Keenetic Peak",
+    "category_id": 5,
+    "supplier_id": 4,
+    "price": "19500.00",
+    "min_stock": 3
+  }
+]

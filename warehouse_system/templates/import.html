@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% block content %}
+<h2>Импорт товаров из CSV или JSON</h2>
+
+<form method="post" enctype="multipart/form-data" style="background: #f8fafc; padding: 12px; border: 1px solid #cbd5e1; margin-bottom: 15px;">
+    <input type="hidden" name="step" value="preview">
+    <label>Выберите файл (.csv или .json): <input type="file" name="data_file" accept=".csv,.json" required></label>
+    <button type="submit">Загрузить и проверить (Предпросмотр)</button>
+</form>
+
+{% if preview %}
+<h3>Предварительный просмотр файла: {{ preview.filename }}</h3>
+<p>Всего строк: <b>{{ preview.total_rows }}</b> | Готово к импорту: <b style="color: green;">{{ preview.valid_count }}</b> | Отклонено с ошибками: <b style="color: red;">{{ preview.error_count }}</b></p>
+
+{% if preview.valid_records %}
+<table>
+    <tr><th>Строка</th><th>ID</th><th>Наименование</th><th>Категория ID</th><th>Поставщик ID</th><th>Цена</th><th>Мин. остаток</th></tr>
+    {% for r in preview.valid_records %}
+    <tr><td>{{ r.line }}</td><td>{{ r.product_id }}</td><td>{{ r.name }}</td><td>{{ r.category_id }}</td><td>{{ r.supplier_id }}</td><td>{{ r.price }}</td><td>{{ r.min_stock }}</td></tr>
+    {% endfor %}
+</table>
+<form method="post" style="margin-top: 12px;">
+    <input type="hidden" name="step" value="confirm">
+    <button type="submit" onclick="return confirm('Подтвердить импорт {{ preview.valid_count }} корректных записей в базу данных?')">Подтвердить и загрузить в БД</button>
+</form>
+{% endif %}
+
+{% if preview.errors %}
+<h4 style="color: #991b1b; margin-top: 18px;">Отчёт об ошибках при проверке файла:</h4>
+<table>
+    <tr><th>Строка</th><th>Причина отказа</th><th>Исходные данные</th></tr>
+    {% for err in preview.errors %}
+    <tr><td>{{ err.line }}</td><td>{{ err.reason }}</td><td><code>{{ err.raw }}</code></td></tr>
+    {% endfor %}
+</table>
+{% endif %}
+{% endif %}
+{% endblock %}
