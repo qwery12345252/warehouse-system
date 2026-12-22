@@ -7,11 +7,12 @@ from app.auth_service import AuthService
 from app.catalog_service import CatalogService
 from app.stock_service import StockService
 
-def populate_database(db_path: str = "warehouse.db"):
-    if os.path.exists(db_path):
+def populate_database(db_path: str = "warehouse.db", reset: bool = False):
+    if reset and os.path.exists(db_path):
         os.remove(db_path)
 
     db = Database(db_path)
+
     notif = NotificationService(db)
     auth = AuthService(db, notif)
     catalog = CatalogService(db, auth)
