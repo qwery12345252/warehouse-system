@@ -198,3 +198,168 @@ def test_16_admin_audit_logs_and_stats(env):
     assert stats["admins"] == 1
     logs = env["auth"].get_user_audit_logs(env["admin"].user_id)
     assert len(logs) >= 1
+# --- НОВЫЕ ТЕСТЫ ПО РЕФАКТОРИНГУ И СКВОЗНОМУ СЦЕНАРИЮ ---
+def test_17_update_product_full_and_invalid_relation(env):
+    env["auth"].login("manager1", "man12345")
+    updated = env["catalog"].update_product(1, "Монитор 27 IPS", 1, 1, Decimal("22500.00"), min_stock=4)
+    assert updated.name == "Монитор 27 IPS"
+    assert updated.price == Decimal("22500.00")
+    assert updated.min_stock == 4
+
+    # Проверка защиты целостности связей при несуществующей категории
+    with pytest.raises(KeyError):
+        env["catalog"].update_product(1, "Монитор 27 IPS", 999, 1, Decimal("22500.00"), min_stock=4)
+
+def test_18_reproduce_bug_edit_product_empty_name_or_negative_min_stock(env):
+    """Воспроизведение исправленной ошибки: запрет пустого названия и отрицательного порога при редактировании."""
+    env["auth"].login("admin1", "admin123")
+    with pytest.raises(ValueError):
+        env["catalog"].update_product(1, "   ", 1, 1, Decimal("5000.00"), min_stock=5)
+    with pytest.raises(ValueError):
+        env["catalog"].update_product(1, "SSD 1TB", 1, 1, Decimal("5000.00"), min_stock=-3)
+
+def test_19_end_to_end_scenario_create_receive_ship_and_analytics(env):
+    """Сквозной сценарий: создание товара менеджером -> приход и расход кладовщиком -> проверка аналитики."""
+    from app.analytics_service import AnalyticsService
+    analytics = AnalyticsService(env["db"], env["auth"])
+
+    env["auth"].login("manager1", "man12345")
+    env["catalog"].add_product(Product(50, "Процессор Ryzen 5", 1, 1, Decimal("12000.00"), min_stock=5))
+    env["auth"].logout()
+
+    env["auth"].login("keeper1", "keep1234")
+    env["stock"].register_incoming(50, 10, "Новая партия")
+    env["stock"].register_outgoing(50, 7, "Продажа клиенту")  # Остаток 3 < 5 (дефицит)
+    env["auth"].logout()
+
+    env["auth"].login("manager1", "man12345")
+    summary = analytics.get_analytics_summary()
+    assert summary["period_incoming_qty"] == 10
+    assert summary["period_outgoing_qty"] == 7
+    assert env["catalog"].get_product(50).quantity == 3
+
+def test_20_web_app_login_and_catalog_render(env, monkeypatch):
+    """Проверка работы веб-интерфейса Flask с хранилищем данных."""
+    import web_app
+    monkeypatch.setattr(web_app, "DB_PATH", env["db_file"])
+    client = web_app.app.test_client()
+
+    resp = client.post("/login", data={"username": "admin1", "password": "admin123"}, follow_redirects=True)
+    assert resp.status_code == 200
+    assert "SSD 1TB" in resp.get_data(as_text=True)
+# --- НОВЫЕ ТЕСТЫ: ИМПОРТ, МАССОВЫЕ ОПЕРАЦИИ, РЕЗЕРВНОЕ КОПИРОВАНИЕ (21-30) ---
+def test_21_import_valid_csv_success(env):
+    from app.import_service import ImportService
+    importer = ImportService(env["db"], env["catalog"], env["auth"])
+    env["auth"].login("manager1", "man12345")
+
+    csv_bytes = "product_id;name;category_id;supplier_id;price;min_stock\n301;Кулер DeepCool;1;1;2500.00;5\n".encode("utf-8")
+    preview = importer.preview_import("valid.csv", csv_bytes)
+    assert preview["valid_count"] == 1
+    assert preview["error_count"] == 0
+
+    res = importer.execute_import(preview)
+    assert res["imported_count"] == 1
+    assert env["catalog"].get_product(301).name == "Кулер DeepCool"
+
+def test_22_import_invalid_format_rejected(env):
+    from app.import_service import ImportService
+    importer = ImportService(env["db"], env["catalog"], env["auth"])
+    env["auth"].login("manager1", "man12345")
+
+    with pytest.raises(ValueError, match="Неподдерживаемый формат"):
+        importer.preview_import("data.txt", b"1;2;3")
+
+def test_23_import_missing_required_fields(env):
+    from app.import_service import ImportService
+    importer = ImportService(env["db"], env["catalog"], env["auth"])
+    env["auth"].login("manager1", "man12345")
+
+    bad_csv = "product_id;name;price\n302;Блок питания;4000.00\n".encode("utf-8")
+    with pytest.raises(ValueError, match="отсутствуют обязательные столбцы"):
+        importer.preview_import("missing.csv", bad_csv)
+
+def test_24_import_duplicate_file_rejected(env):
+    from app.import_service import ImportService
+    importer = ImportService(env["db"], env["catalog"], env["auth"])
+    env["auth"].login("manager1", "man12345")
+
+    csv_bytes = "product_id;name;category_id;supplier_id;price;min_stock\n303;Корпус ATX;1;1;4900.00;3\n".encode("utf-8")
+    importer.execute_import(importer.preview_import("once.csv", csv_bytes))
+
+    # Повторная загрузка того же файла
+    second_preview = importer.preview_import("once.csv", csv_bytes)
+    assert second_preview["valid_count"] == 0
+    assert second_preview["error_count"] == 1
+    assert "Дубликат" in second_preview["errors"][0]["reason"]
+
+def test_25_import_business_rule_violation_negative_price_and_nonzero_qty(env):
+    from app.import_service import ImportService
+    importer = ImportService(env["db"], env["catalog"], env["auth"])
+    env["auth"].login("manager1", "man12345")
+
+    bad_json = b'[{"product_id": 304, "name": "Test", "category_id": 1, "supplier_id": 1, "price": "-100", "min_stock": 2, "quantity": 10}]'
+    preview = importer.preview_import("bad.json", bad_json)
+    assert preview["valid_count"] == 0
+    assert preview["error_count"] == 1
+
+def test_26_bulk_incoming_success(env):
+    from app.bulk_service import BulkService
+    bulk = BulkService(env["db"], env["catalog"], env["stock"], env["auth"])
+    env["auth"].login("manager1", "man12345")
+    env["catalog"].add_product(Product(2, "NVMe 2TB", 1, 1, Decimal("9000.00"), 5))
+    env["auth"].logout()
+
+    env["auth"].login("keeper1", "keep1234")
+    res = bulk.bulk_incoming([1, 2], amount=10)
+    assert len(res["succeeded"]) == 2
+    assert env["catalog"].get_product(1).quantity == 10
+    assert env["catalog"].get_product(2).quantity == 10
+
+def test_27_bulk_operation_invalid_data(env):
+    from app.bulk_service import BulkService
+    bulk = BulkService(env["db"], env["catalog"], env["stock"], env["auth"])
+    env["auth"].login("keeper1", "keep1234")
+
+    with pytest.raises(ValueError):
+        bulk.bulk_incoming([], amount=5)
+    with pytest.raises(ValueError):
+        bulk.bulk_incoming([1], amount=-5)
+
+def test_28_bulk_operation_permission_denied(env):
+    from app.bulk_service import BulkService
+    bulk = BulkService(env["db"], env["catalog"], env["stock"], env["auth"])
+    env["auth"].login("keeper1", "keep1234")
+
+    # Кладовщику запрещена массовая смена категорий
+    with pytest.raises(PermissionDeniedError):
+        bulk.bulk_change_category([1], new_category_id=1)
+
+def test_29_backup_creation_and_listing(env, tmp_path):
+    from app.backup_service import BackupService
+    backups = BackupService(env["db"], env["auth"], backup_dir=str(tmp_path / "bkp"))
+    env["auth"].login("admin1", "admin123")
+
+    created = backups.create_backup()
+    assert created["size_bytes"] > 0
+    listing = backups.list_backups()
+    assert len(listing) == 1
+    assert listing[0]["filename"] == created["filename"]
+
+def test_30_backup_restore_and_pre_restore_safety_copy(env, tmp_path):
+    from app.backup_service import BackupService
+    backups = BackupService(env["db"], env["auth"], backup_dir=str(tmp_path / "bkp"))
+
+    # Делаем начальный приход 10 шт. и создаём копию
+    env["auth"].login("admin1", "admin123")
+    env["stock"].register_incoming(1, 10)
+    bkp = backups.create_backup()
+
+    # Делаем дополнительный приход 40 шт. (стало 50 шт.)
+    env["stock"].register_incoming(1, 40)
+    assert env["catalog"].get_product(1).quantity == 50
+
+    # Восстанавливаемся из копии (должно вернуться 10 шт. и создаться pre_restore копия)
+    res = backups.restore_backup(bkp["filename"])
+    assert res["safety_backup"].startswith("pre_restore_")
+    assert env["catalog"].get_product(1).quantity == 10
