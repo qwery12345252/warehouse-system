@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% block content %}
+<h2>Складские операции (Приход и списание)</h2>
+
+<form method="post" style="background: #f8fafc; padding: 12px; border: 1px solid #cbd5e1; margin-bottom: 18px;">
+    <select name="product_id" required>
+        {% for p in products %}
+        <option value="{{ p.product_id }}">[ID {{ p.product_id }}] {{ p.name }} (остаток: {{ p.quantity }} шт.)</option>
+        {% endfor %}
+    </select>
+    <select name="move_type">
+        <option value="in">Поступление (+)</option>
+        <option value="out">Списание (-)</option>
+    </select>
+    <input type="number" name="amount" placeholder="Количество, шт." min="1" required>
+    <input type="text" name="note" placeholder="Примечание (напр. Поставка #12)">
+    <button type="submit">Провести операцию</button>
+</form>
+
+<h3>Последние операции в журнале движений</h3>
+{% if movements %}
+<table>
+    <tr><th>ID</th><th>ID товара</th><th>Тип</th><th>Количество</th><th>Дата и время</th><th>Примечание</th></tr>
+    {% for m in movements %}
+    <tr>
+        <td>{{ m.movement_id }}</td>
+        <td>{{ m.product_id }}</td>
+        <td>{{ "Приход (+)" if m.movement_type == "in" else "Списание (-)" }}</td>
+        <td>{{ m.amount }} шт.</td>
+        <td>{{ m.timestamp }}</td>
+        <td>{{ m.note }}</td>
+    </tr>
+    {% endfor %}
+</table>
+{% else %}
+<p>Операций пока нет.</p>
+{% endif %}
+{% endblock %}

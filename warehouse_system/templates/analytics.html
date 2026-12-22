@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% block content %}
+<h2>Аналитика склада за период</h2>
+
+<form method="get" style="margin-bottom: 15px;">
+    <label>С: <input type="date" name="date_from" value="{{ date_from }}"></label>
+    <label>По: <input type="date" name="date_to" value="{{ date_to }}"></label>
+    <button type="submit">Пересчитать</button>
+</form>
+
+<table>
+    <tr><th>Показатель</th><th>Значение</th></tr>
+    <tr><td>Всего позиций (SKU)</td><td>{{ summary.total_sku }}</td></tr>
+    <tr><td>Общая стоимость остатков</td><td><b>{{ summary.total_inventory_value }} руб.</b></td></tr>
+    <tr><td>Позиций в дефиците</td><td>{{ summary.deficit_count }}</td></tr>
+    <tr><td>Поступления за период</td><td>+{{ summary.period_incoming_qty }} шт.</td></tr>
+    <tr><td>Списания за период</td><td>-{{ summary.period_outgoing_qty }} шт.</td></tr>
+    <tr><td>Средняя цена позиции</td><td>{{ summary.average_price }} руб.</td></tr>
+    <tr><td>Самый востребованный товар</td><td>{{ summary.top_demanded_product }}</td></tr>
+</table>
+
+<div style="margin-top: 20px; text-align: center;">
+    <img src="data:image/png;base64,{{ chart_b64 }}" alt="Диаграммы аналитики" style="max-width: 100%; border: 1px solid #cbd5e1;">
+</div>
+{% endblock %}

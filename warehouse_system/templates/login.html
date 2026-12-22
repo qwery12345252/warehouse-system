@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% block content %}
+<h2>Вход в систему управления складом</h2>
+<form method="post" style="max-width: 340px;">
+    <div><label>Логин:</label><br><input type="text" name="username" value="admin" required style="width: 100%;"></div>
+    <div><label>Пароль:</label><br><input type="password" name="password" value="admin123" required style="width: 100%;"></div>
+    <button type="submit" style="margin-top: 10px; width: 100%;">Войти</button>
+</form>
+<p style="color: #64748b; font-size: 13px; margin-top: 15px;">
+    Учётные записи: <b>admin / admin123</b>, <b>manager / man12345</b>, <b>keeper / keep1234</b>
+</p>
+{% endblock %}

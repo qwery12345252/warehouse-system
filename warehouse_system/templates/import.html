@@ -35,4 +35,19 @@
 </table>
 {% endif %}
 {% endif %}
+
+{% if import_report %}
+<div style="background: #f8fafc; border: 1px solid #94a3b8; padding: 12px; margin-top: 15px;">
+    <h3>Итоговый отчёт об импорте</h3>
+    <p>Успешно загружено в БД: <b style="color: green;">{{ import_report.imported_count }}</b> | Отклонено: <b style="color: red;">{{ import_report.rejected_count }}</b></p>
+    {% if import_report.errors %}
+    <table>
+        <tr><th>Строка</th><th>Причина отказа</th><th>Исходные данные</th></tr>
+        {% for err in import_report.errors %}
+        <tr><td>{{ err.line }}</td><td>{{ err.reason }}</td><td><code>{{ err.raw }}</code></td></tr>
+        {% endfor %}
+    </table>
+    {% endif %}
+</div>
+{% endif %}
 {% endblock %}

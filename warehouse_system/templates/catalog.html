@@ -43,6 +43,22 @@
 
 <p><b>{{ message }}</b></p>
 
+{% if bulk_report %}
+<div style="background: #f8fafc; border: 1px solid #94a3b8; padding: 12px; margin-bottom: 15px;">
+    <h4>Детальный результат: {{ bulk_report.operation_name }}</h4>
+    <p>Выбрано объектов: <b>{{ bulk_report.selected_count }}</b> | Успешно обработано (ID): <b>{{ bulk_report.succeeded or 'нет' }}</b></p>
+    {% if bulk_report.failed %}
+    <p style="color: #991b1b;"><b>Отклонённые объекты и причины отказа:</b></p>
+    <table>
+        <tr><th>ID товара</th><th>Причина отказа</th></tr>
+        {% for err in bulk_report.failed %}
+        <tr><td>{{ err.product_id }}</td><td>{{ err.reason }}</td></tr>
+        {% endfor %}
+    </table>
+    {% endif %}
+</div>
+{% endif %}
+
 <form method="post" action="{{ url_for('bulk_action_view') }}">
     <div style="background: #eff6ff; padding: 10px; border: 1px solid #bfdbfe; margin-bottom: 10px;">
         <b>Массовые операции с выбранными товарами:</b>

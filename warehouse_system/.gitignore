@@ -9,3 +9,5 @@ env/
 .idea/
 .pytest_cache/
 *.csv
+*.db
+backups/

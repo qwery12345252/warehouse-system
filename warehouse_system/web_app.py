@@ -1,5 +1,7 @@
 import io
+import os
 import base64
+import secrets
 from decimal import Decimal, InvalidOperation
 from flask import Flask, render_template, request, redirect, url_for, session, flash, send_file
 
@@ -17,10 +19,10 @@ from app.backup_service import BackupService
 from seed_demo import populate_database
 
 app = Flask(__name__)
-app.secret_key = "warehouse-practice-secret-key"
+app.secret_key = os.environ.get("FLASK_SECRET_KEY") or secrets.token_hex(32)
 
-DB_PATH = "warehouse.db"
-BACKUP_DIR = "backups"
+DB_PATH = os.environ.get("WAREHOUSE_DB_PATH", "warehouse.db")
+BACKUP_DIR = os.environ.get("WAREHOUSE_BACKUP_DIR", "backups")
 
 def get_services():
     db = Database(DB_PATH)
@@ -111,6 +113,8 @@ def catalog_view():
         categories = conn.execute("SELECT id, name FROM categories").fetchall()
         suppliers = conn.execute("SELECT id, name FROM suppliers").fetchall()
 
+    bulk_report = session.pop("last_bulk_report", None)
+
     return render_template(
         "catalog.html",
         user=auth.current_user,
@@ -122,6 +126,7 @@ def catalog_view():
         status_f=status_f,
         sort_by=sort_by,
         sort_desc=sort_desc,
+        bulk_report=bulk_report,
     )
 
 @app.route("/bulk", methods=["POST"])
@@ -138,17 +143,19 @@ def bulk_action_view():
         if bulk_type == "incoming":
             amount = int(request.form.get("amount", "0"))
             res = bulk.bulk_incoming(product_ids, amount)
-            flash(
-                f"Массовый приход: выбрано {res['selected_count']}, успешно {len(res['succeeded'])}, ошибок {len(res['failed'])}.",
-                "success",
-            )
+            res["operation_name"] = f"Массовое поступление (+{amount} шт.)"
         elif bulk_type == "category":
             new_cat = int(request.form.get("new_category_id", "0"))
             res = bulk.bulk_change_category(product_ids, new_cat)
-            flash(
-                f"Массовая смена категории: выбрано {res['selected_count']}, успешно {len(res['succeeded'])}, ошибок {len(res['failed'])}.",
-                "success",
-            )
+            res["operation_name"] = f"Массовая смена категории на ID {new_cat}"
+        else:
+            raise ValueError("Неизвестный тип массовой операции.")
+
+        session["last_bulk_report"] = res
+        flash(
+            f"{res['operation_name']}: выбрано {res['selected_count']}, успешно {len(res['succeeded'])}, ошибок {len(res['failed'])}.",
+            "success" if not res["failed"] else "info",
+        )
     except Exception as e:
         flash(f"Ошибка массовой операции: {e}", "error")
     return redirect(url_for("catalog_view"))
@@ -186,6 +193,7 @@ def import_view():
         return redirect(url_for("login_view"))
 
     preview = None
+    import_report = None
     if request.method == "POST":
         step = request.form.get("step")
         try:
@@ -199,15 +207,15 @@ def import_view():
                 saved_preview = session.pop("last_import_preview", None)
                 if not saved_preview:
                     raise ValueError("Данные для подтверждения импорта устарели. Загрузите файл повторно.")
-                res = importer.execute_import(saved_preview)
+                import_report = importer.execute_import(saved_preview)
                 flash(
-                    f"Импорт завершён! Успешно загружено: {res['imported_count']}, отклонено: {res['rejected_count']}.",
-                    "success",
+                    f"Импорт завершён! Успешно загружено: {import_report['imported_count']}, отклонено: {import_report['rejected_count']}.",
+                    "success" if import_report["imported_count"] > 0 else "info",
                 )
         except Exception as e:
             flash(f"Ошибка импорта: {e}", "error")
 
-    return render_template("import.html", user=auth.current_user, preview=preview)
+    return render_template("import.html", user=auth.current_user, preview=preview, import_report=import_report)
 
 @app.route("/analytics")
 def analytics_view():
@@ -236,7 +244,7 @@ def analytics_view():
 
 @app.route("/backups", methods=["GET", "POST"])
 def backups_view():
-    _, auth, _, _, _, _, _, _, backups = get_services()
+    db, auth, _, _, _, _, _, _, backups = get_services()
     if not auth.current_user:
         return redirect(url_for("login_view"))
 
@@ -247,10 +255,28 @@ def backups_view():
                 info = backups.create_backup()
                 flash(f"Резервная копия создана: {info['filename']}", "success")
             elif action == "restore":
+                current_username = auth.current_user.username
                 fname = request.form.get("filename", "")
                 res = backups.restore_backup(fname)
+
+                with db.connect() as conn:
+                    restored_user = conn.execute(
+                        "SELECT id, username, role, is_active FROM users WHERE username = ?",
+                        (current_username,),
+                    ).fetchone()
+
+                if not restored_user or not restored_user["is_active"] or restored_user["role"] != "admin":
+                    session.clear()
+                    flash(
+                        f"База восстановлена из '{res['restored_from']}', но ваша учётная запись в этой копии "
+                        "отсутствует, заблокирована или не имеет прав администратора. Выполните вход заново.",
+                        "error",
+                    )
+                    return redirect(url_for("login_view"))
+
                 flash(
-                    f"База восстановлена из '{res['restored_from']}'. Страховочная копия: '{res['safety_backup']}'.",
+                    f"База восстановлена из '{res['restored_from']}'. Права администратора подтверждены. "
+                    f"Страховочная копия: '{res['safety_backup']}'.",
                     "success",
                 )
         except Exception as e:
