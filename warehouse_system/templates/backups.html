@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% block content %}
+<h2>Резервное копирование и восстановление базы данных</h2>
+
+<form method="post" style="margin-bottom: 18px;">
+    <input type="hidden" name="action" value="create">
+    <button type="submit">Создать резервную копию сейчас</button>
+</form>
+
+<h3>Доступные резервные копии</h3>
+{% if backups %}
+<table>
+    <tr><th>Имя файла</th><th>Дата и время создания</th><th>Размер (КБ)</th><th>Действие</th></tr>
+    {% for b in backups %}
+    <tr>
+        <td>{{ b.filename }}</td>
+        <td>{{ b.created_at }}</td>
+        <td>{{ b.size_kb }} КБ</td>
+        <td>
+            <form method="post" style="margin: 0;">
+                <input type="hidden" name="action" value="restore">
+                <input type="hidden" name="filename" value="{{ b.filename }}">
+                <button type="submit" style="background: #dc2626;" onclick="return confirm('ВНИМАНИЕ! Текущая база будет заменена копией {{ b.filename }} (предварительно создастся страховочная копия). Продолжить?')">Восстановить</button>
+            </form>
+        </td>
+    </tr>
+    {% endfor %}
+</table>
+{% else %}
+<p>Резервных копий пока нет.</p>
+{% endif %}
+{% endblock %}
