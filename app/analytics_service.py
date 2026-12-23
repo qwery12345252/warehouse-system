@@ -1,7 +1,8 @@
-from datetime import datetime
+import matplotlib
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
 from decimal import Decimal, ROUND_HALF_UP
 from typing import Any, Dict, List, Optional
-import matplotlib.pyplot as plt
 from app.database import Database
 from app.auth_service import AuthService
 
@@ -10,31 +11,35 @@ class AnalyticsService:
         self.db = db
         self.auth = auth
 
-    # --- 1. ПОИСК, ФИЛЬТРАЦИЯ И СОРТИРОВКА ТОВАРОВ ---
     def query_products(
         self,
         search_text: str = "",
         category_id: Optional[int] = None,
         supplier_id: Optional[int] = None,
-        stock_status: str = "ALL",  # ALL | DEFICIT | NORMAL | ZERO
+        stock_status: str = "ALL",      # ALL | DEFICIT | NORMAL | ZERO
+        archive_filter: str = "ACTIVE", # ACTIVE | ARCHIVED | ALL
         min_price: Optional[Decimal] = None,
         max_price: Optional[Decimal] = None,
-        sort_by: str = "id",        # id | name | price | quantity
+        sort_by: str = "id",
         sort_desc: bool = False,
     ) -> Dict[str, Any]:
         self.auth._require_auth()
         sql = """
             SELECT p.id, p.name, p.category_id, c.name AS category_name,
                    p.supplier_id, s.name AS supplier_name,
-                   p.price, p.min_stock, p.quantity
+                   p.price, p.min_stock, p.quantity, p.is_deleted, p.archived_at
             FROM products p
             JOIN categories c ON p.category_id = c.id
             JOIN suppliers s ON p.supplier_id = s.id
-            WHERE p.is_deleted = 0
+            WHERE 1=1
         """
         params: List[Any] = []
 
-        # Поиск по нескольким полям (название, категория, поставщик, ID)
+        if archive_filter == "ACTIVE":
+            sql += " AND p.is_deleted = 0"
+        elif archive_filter == "ARCHIVED":
+            sql += " AND p.is_deleted = 1"
+
         if search_text.strip():
             q = f"%{search_text.strip().lower()}%"
             sql += """
@@ -47,17 +52,14 @@ class AnalyticsService:
             """
             params.extend([q, q, q, q])
 
-        # Параметр фильтрации 1: Категория
         if category_id is not None:
             sql += " AND p.category_id = ?"
             params.append(category_id)
 
-        # Параметр фильтрации 2: Поставщик
         if supplier_id is not None:
             sql += " AND p.supplier_id = ?"
             params.append(supplier_id)
 
-        # Параметр фильтрации 3: Статус остатка
         if stock_status == "DEFICIT":
             sql += " AND p.quantity < p.min_stock"
         elif stock_status == "NORMAL":
@@ -71,12 +73,12 @@ class AnalyticsService:
         items = []
         for r in rows:
             price = Decimal(r["price"])
-            # Параметр фильтрации 4: Диапазон цен
             if min_price is not None and price < min_price:
                 continue
             if max_price is not None and price > max_price:
                 continue
 
+            is_arch = bool(r["is_deleted"])
             status_label = "ДЕФИЦИТ" if r["quantity"] < r["min_stock"] else "В норме"
             items.append({
                 "id": r["id"],
@@ -88,11 +90,12 @@ class AnalyticsService:
                 "price": price,
                 "min_stock": r["min_stock"],
                 "quantity": r["quantity"],
-                "status": status_label,
+                "is_archived": is_arch,
+                "archived_at": r["archived_at"] or "-",
+                "status": f"В АРХИВЕ ({r['archived_at']})" if is_arch else status_label,
                 "total_value": (price * Decimal(r["quantity"])).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP),
             })
 
-        # Сортировка по возрастанию и убыванию
         allowed_sort = {"id", "name", "price", "quantity"}
         key_field = sort_by if sort_by in allowed_sort else "id"
         items.sort(
@@ -106,7 +109,6 @@ class AnalyticsService:
             "message": "Записи по заданным условиям не найдены." if not items else f"Найдено записей: {len(items)}",
         }
 
-    # --- 2. АНАЛИТИЧЕСКИЙ МОДУЛЬ (6 ПОКАЗАТЕЛЕЙ ЗА ПЕРИОД + ГРУППИРОВКА) ---
     def get_analytics_summary(self, date_from: str = "2000-01-01", date_to: str = "2099-12-31") -> Dict[str, Any]:
         self.auth._require_auth()
         start_ts = f"{date_from.strip()}T00:00:00"
@@ -122,6 +124,8 @@ class AnalyticsService:
                 """
             ).fetchall()
 
+            archived_count = conn.execute("SELECT COUNT(*) AS c FROM products WHERE is_deleted = 1").fetchone()["c"]
+
             movements = conn.execute(
                 """
                 SELECT m.product_id, p.name AS product_name, m.movement_type, m.amount, m.timestamp
@@ -132,26 +136,20 @@ class AnalyticsService:
                 (start_ts, end_ts),
             ).fetchall()
 
-        # Показатель 1: Общая стоимость текущего остатка на складе
         total_inventory_value = sum(
             (Decimal(p["price"]) * Decimal(p["quantity"]) for p in products), Decimal("0.00")
         ).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
 
-        # Показатель 2: Количество позиций в дефиците
         deficit_count = sum(1 for p in products if p["quantity"] < p["min_stock"])
-
-        # Показатель 3 и 4: Объём поступлений и списаний за выбранный период
         period_in = sum(m["amount"] for m in movements if m["movement_type"] == "in")
         period_out = sum(m["amount"] for m in movements if m["movement_type"] == "out")
 
-        # Показатель 5: Средняя цена единицы товара на складе
         avg_price = (
             (sum((Decimal(p["price"]) for p in products), Decimal("0.00")) / Decimal(len(products)))
             .quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
             if products else Decimal("0.00")
         )
 
-        # Показатель 6: Самый востребованный товар (максимальный расход за период)
         out_by_product: Dict[str, int] = {}
         for m in movements:
             if m["movement_type"] == "out":
@@ -161,7 +159,6 @@ class AnalyticsService:
             max(out_by_product.items(), key=lambda x: x[1]) if out_by_product else ("Нет отгрузок", 0)
         )
 
-        # Группировка по категориям (остаток в штуках и стоимость в рублях)
         by_category: Dict[str, Dict[str, Any]] = {}
         for p in products:
             cat = p["category_name"]
@@ -176,6 +173,7 @@ class AnalyticsService:
         return {
             "period": f"{date_from} — {date_to}",
             "total_sku": len(products),
+            "archived_count": archived_count,
             "total_inventory_value": total_inventory_value,
             "deficit_count": deficit_count,
             "period_incoming_qty": period_in,
@@ -186,13 +184,11 @@ class AnalyticsService:
             "top_outgoing_map": dict(sorted(out_by_product.items(), key=lambda x: x[1], reverse=True)[:5]),
         }
 
-    # --- 3. ПОСТРОЕНИЕ 2 ДИАГРАММ (MATPLOTLIB) ---
     def generate_charts(self, date_from: str = "2000-01-01", date_to: str = "2099-12-31"):
         summary = self.get_analytics_summary(date_from, date_to)
         fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(11, 4.5), dpi=100)
         fig.patch.set_facecolor("#F8FAFC")
 
-        # График 1: Круговая диаграмма стоимости запасов по категориям
         cats = summary["categories"]
         if cats and any(float(c["total_value"]) > 0 for c in cats):
             labels = [c["category"] for c in cats if float(c["total_value"]) > 0]
@@ -203,7 +199,6 @@ class AnalyticsService:
             ax1.text(0.5, 0.5, "Нет данных по запасам", ha="center", va="center")
             ax1.set_title("Структура стоимости запасов", fontsize=10)
 
-        # График 2: Столбчатая диаграмма топ-5 востребованных товаров (расход за период)
         top_map = summary["top_outgoing_map"]
         if top_map:
             names = [n[:16] + "…" if len(n) > 16 else n for n in top_map.keys()]

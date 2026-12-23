@@ -45,7 +45,6 @@ def env(tmp_path):
     }
 
 
-# 1–3. Авторизация, некорректный вход, заблокированный пользователь
 def test_01_login_success_and_password_hashed(env):
     user = env["auth"].login("keeper1", "keep1234")
     assert user.username == "keeper1"
@@ -68,7 +67,6 @@ def test_03_blocked_user_cannot_login(env):
         env["auth"].login("keeper1", "keep1234")
 
 
-# 4–5. Уникальность логина и смена пароля
 def test_04_duplicate_username_rejected(env):
     with pytest.raises(ValueError):
         env["auth"].register_user("keeper1", "pass1234", "Дубль", "dup@test.ru", "storekeeper")
@@ -84,7 +82,6 @@ def test_05_change_password_and_relogin(env):
     assert env["auth"].login("keeper1", "newpass999").username == "keeper1"
 
 
-# 6–8. Разграничение прав по ролям и защита запрещённых действий
 def test_06_storekeeper_can_move_stock_but_cannot_change_price(env):
     env["auth"].login("keeper1", "keep1234")
     env["stock"].register_incoming(1, 15)
@@ -109,7 +106,6 @@ def test_08_non_admin_cannot_access_admin_panel(env):
         env["auth"].list_users()
 
 
-# 9–10. Персонализация данных (чужие операции и чужой профиль/уведомления)
 def test_09_storekeeper_sees_only_own_movements(env):
     env["auth"].login("keeper1", "keep1234")
     env["stock"].register_incoming(1, 10, "Приход от первого")
@@ -134,7 +130,6 @@ def test_10_cannot_edit_other_user_profile_or_read_notifications(env):
         env["notif"].get_user_notifications(env["keeper1"], env["keeper2"].user_id)
 
 
-# 11–12. Админ-панель: смена роли и защита последнего администратора
 def test_11_admin_changes_role_and_notifies_user(env):
     env["auth"].login("admin1", "admin123")
     updated = env["auth"].change_user_role(env["keeper1"].user_id, "manager")
@@ -142,7 +137,7 @@ def test_11_admin_changes_role_and_notifies_user(env):
     env["auth"].logout()
 
     k1 = env["auth"].login("keeper1", "keep1234")
-    assert env["notif"].get_unread_count(k1) >= 2  # WELCOME + ROLE_CHANGED
+    assert env["notif"].get_unread_count(k1) >= 2
 
 
 def test_12_cannot_block_or_demote_last_active_admin(env):
@@ -153,11 +148,10 @@ def test_12_cannot_block_or_demote_last_active_admin(env):
         env["auth"].change_user_role(env["admin"].user_id, "manager")
 
 
-# 13–14. Уведомления о дефиците и массовая отметка о прочтении
 def test_13_low_stock_triggers_manager_notification(env):
     env["auth"].login("keeper1", "keep1234")
     env["stock"].register_incoming(1, 12)
-    env["stock"].register_outgoing(1, 5)  # Остаток 7 < min_stock 10
+    env["stock"].register_outgoing(1, 5)
     env["auth"].logout()
 
     man = env["auth"].login("manager1", "man12345")
@@ -175,13 +169,11 @@ def test_14_mark_all_notifications_read(env):
     assert env["notif"].get_unread_count(man) == 0
 
 
-# 15–16. Сохранение данных после перезапуска приложения и журналы аудита
 def test_15_persistence_after_app_restart(env):
     env["auth"].login("keeper1", "keep1234")
     env["stock"].register_incoming(1, 25)
     env["auth"].logout()
 
-    # Имитируем перезапуск приложения: создаём новые экземпляры сервисов поверх того же файла БД
     restarted_db = Database(env["db_file"])
     restarted_notif = NotificationService(restarted_db)
     restarted_auth = AuthService(restarted_db, restarted_notif)
@@ -198,7 +190,8 @@ def test_16_admin_audit_logs_and_stats(env):
     assert stats["admins"] == 1
     logs = env["auth"].get_user_audit_logs(env["admin"].user_id)
     assert len(logs) >= 1
-# --- НОВЫЕ ТЕСТЫ ПО РЕФАКТОРИНГУ И СКВОЗНОМУ СЦЕНАРИЮ ---
+
+
 def test_17_update_product_full_and_invalid_relation(env):
     env["auth"].login("manager1", "man12345")
     updated = env["catalog"].update_product(1, "Монитор 27 IPS", 1, 1, Decimal("22500.00"), min_stock=4)
@@ -206,20 +199,19 @@ def test_17_update_product_full_and_invalid_relation(env):
     assert updated.price == Decimal("22500.00")
     assert updated.min_stock == 4
 
-    # Проверка защиты целостности связей при несуществующей категории
     with pytest.raises(KeyError):
         env["catalog"].update_product(1, "Монитор 27 IPS", 999, 1, Decimal("22500.00"), min_stock=4)
 
+
 def test_18_reproduce_bug_edit_product_empty_name_or_negative_min_stock(env):
-    """Воспроизведение исправленной ошибки: запрет пустого названия и отрицательного порога при редактировании."""
     env["auth"].login("admin1", "admin123")
     with pytest.raises(ValueError):
         env["catalog"].update_product(1, "   ", 1, 1, Decimal("5000.00"), min_stock=5)
     with pytest.raises(ValueError):
         env["catalog"].update_product(1, "SSD 1TB", 1, 1, Decimal("5000.00"), min_stock=-3)
 
+
 def test_19_end_to_end_scenario_create_receive_ship_and_analytics(env):
-    """Сквозной сценарий: создание товара менеджером -> приход и расход кладовщиком -> проверка аналитики."""
     from app.analytics_service import AnalyticsService
     analytics = AnalyticsService(env["db"], env["auth"])
 
@@ -229,7 +221,7 @@ def test_19_end_to_end_scenario_create_receive_ship_and_analytics(env):
 
     env["auth"].login("keeper1", "keep1234")
     env["stock"].register_incoming(50, 10, "Новая партия")
-    env["stock"].register_outgoing(50, 7, "Продажа клиенту")  # Остаток 3 < 5 (дефицит)
+    env["stock"].register_outgoing(50, 7, "Продажа клиенту")
     env["auth"].logout()
 
     env["auth"].login("manager1", "man12345")
@@ -238,8 +230,8 @@ def test_19_end_to_end_scenario_create_receive_ship_and_analytics(env):
     assert summary["period_outgoing_qty"] == 7
     assert env["catalog"].get_product(50).quantity == 3
 
+
 def test_20_web_app_login_and_catalog_render(env, monkeypatch):
-    """Проверка работы веб-интерфейса Flask с хранилищем данных."""
     import web_app
     monkeypatch.setattr(web_app, "DB_PATH", env["db_file"])
     client = web_app.app.test_client()
@@ -247,7 +239,8 @@ def test_20_web_app_login_and_catalog_render(env, monkeypatch):
     resp = client.post("/login", data={"username": "admin1", "password": "admin123"}, follow_redirects=True)
     assert resp.status_code == 200
     assert "SSD 1TB" in resp.get_data(as_text=True)
-# --- НОВЫЕ ТЕСТЫ: ИМПОРТ, МАССОВЫЕ ОПЕРАЦИИ, РЕЗЕРВНОЕ КОПИРОВАНИЕ (21-30) ---
+
+
 def test_21_import_valid_csv_success(env):
     from app.import_service import ImportService
     importer = ImportService(env["db"], env["catalog"], env["auth"])
@@ -262,6 +255,7 @@ def test_21_import_valid_csv_success(env):
     assert res["imported_count"] == 1
     assert env["catalog"].get_product(301).name == "Кулер DeepCool"
 
+
 def test_22_import_invalid_format_rejected(env):
     from app.import_service import ImportService
     importer = ImportService(env["db"], env["catalog"], env["auth"])
@@ -269,6 +263,7 @@ def test_22_import_invalid_format_rejected(env):
 
     with pytest.raises(ValueError, match="Неподдерживаемый формат"):
         importer.preview_import("data.txt", b"1;2;3")
+
 
 def test_23_import_missing_required_fields(env):
     from app.import_service import ImportService
@@ -279,6 +274,7 @@ def test_23_import_missing_required_fields(env):
     with pytest.raises(ValueError, match="отсутствуют обязательные столбцы"):
         importer.preview_import("missing.csv", bad_csv)
 
+
 def test_24_import_duplicate_file_rejected(env):
     from app.import_service import ImportService
     importer = ImportService(env["db"], env["catalog"], env["auth"])
@@ -287,11 +283,11 @@ def test_24_import_duplicate_file_rejected(env):
     csv_bytes = "product_id;name;category_id;supplier_id;price;min_stock\n303;Корпус ATX;1;1;4900.00;3\n".encode("utf-8")
     importer.execute_import(importer.preview_import("once.csv", csv_bytes))
 
-    # Повторная загрузка того же файла
     second_preview = importer.preview_import("once.csv", csv_bytes)
     assert second_preview["valid_count"] == 0
     assert second_preview["error_count"] == 1
     assert "Дубликат" in second_preview["errors"][0]["reason"]
+
 
 def test_25_import_business_rule_violation_negative_price_and_nonzero_qty(env):
     from app.import_service import ImportService
@@ -302,6 +298,7 @@ def test_25_import_business_rule_violation_negative_price_and_nonzero_qty(env):
     preview = importer.preview_import("bad.json", bad_json)
     assert preview["valid_count"] == 0
     assert preview["error_count"] == 1
+
 
 def test_26_bulk_incoming_success(env):
     from app.bulk_service import BulkService
@@ -316,6 +313,7 @@ def test_26_bulk_incoming_success(env):
     assert env["catalog"].get_product(1).quantity == 10
     assert env["catalog"].get_product(2).quantity == 10
 
+
 def test_27_bulk_operation_invalid_data(env):
     from app.bulk_service import BulkService
     bulk = BulkService(env["db"], env["catalog"], env["stock"], env["auth"])
@@ -326,14 +324,15 @@ def test_27_bulk_operation_invalid_data(env):
     with pytest.raises(ValueError):
         bulk.bulk_incoming([1], amount=-5)
 
+
 def test_28_bulk_operation_permission_denied(env):
     from app.bulk_service import BulkService
     bulk = BulkService(env["db"], env["catalog"], env["stock"], env["auth"])
     env["auth"].login("keeper1", "keep1234")
 
-    # Кладовщику запрещена массовая смена категорий
     with pytest.raises(PermissionDeniedError):
         bulk.bulk_change_category([1], new_category_id=1)
+
 
 def test_29_backup_creation_and_listing(env, tmp_path):
     from app.backup_service import BackupService
@@ -346,20 +345,100 @@ def test_29_backup_creation_and_listing(env, tmp_path):
     assert len(listing) == 1
     assert listing[0]["filename"] == created["filename"]
 
+
 def test_30_backup_restore_and_pre_restore_safety_copy(env, tmp_path):
     from app.backup_service import BackupService
     backups = BackupService(env["db"], env["auth"], backup_dir=str(tmp_path / "bkp"))
 
-    # Делаем начальный приход 10 шт. и создаём копию
     env["auth"].login("admin1", "admin123")
     env["stock"].register_incoming(1, 10)
     bkp = backups.create_backup()
 
-    # Делаем дополнительный приход 40 шт. (стало 50 шт.)
     env["stock"].register_incoming(1, 40)
     assert env["catalog"].get_product(1).quantity == 50
 
-    # Восстанавливаемся из копии (должно вернуться 10 шт. и создаться pre_restore копия)
     res = backups.restore_backup(bkp["filename"])
     assert res["safety_backup"].startswith("pre_restore_")
     assert env["catalog"].get_product(1).quantity == 10
+
+
+def test_31_archive_product_success_and_saves_date(env):
+    env["auth"].login("manager1", "man12345")
+    archived = env["catalog"].archive_product(1, reason="Устаревшая модель")
+    assert archived.is_archived is True
+    assert archived.archived_at is not None
+    assert env["catalog"].list_all_products() == []
+    assert len(env["catalog"].list_archived_products()) == 1
+
+
+def test_32_restore_product_from_archive_success(env):
+    env["auth"].login("manager1", "man12345")
+    env["catalog"].archive_product(1)
+    restored = env["catalog"].restore_product(1)
+    assert restored.is_archived is False
+    assert restored.archived_at is None
+    assert len(env["catalog"].list_all_products()) == 1
+
+
+def test_33_cannot_archive_product_with_positive_stock(env):
+    env["auth"].login("keeper1", "keep1234")
+    env["stock"].register_incoming(1, 5)
+    env["auth"].logout()
+
+    env["auth"].login("manager1", "man12345")
+    with pytest.raises(RuntimeError, match="остаток"):
+        env["catalog"].archive_product(1)
+
+
+def test_34_cannot_archive_already_archived_product(env):
+    env["auth"].login("manager1", "man12345")
+    env["catalog"].archive_product(1)
+    with pytest.raises(RuntimeError, match="уже находится в архиве"):
+        env["catalog"].archive_product(1)
+
+
+def test_35_restore_conflict_when_active_duplicate_name_exists(env):
+    env["auth"].login("manager1", "man12345")
+    env["catalog"].archive_product(1)
+    env["catalog"].add_product(Product(2, "SSD 1TB", 1, 1, Decimal("5500.00"), 5))
+
+    with pytest.raises(RuntimeError, match="Конфликт при восстановлении"):
+        env["catalog"].restore_product(1)
+
+
+def test_36_archived_state_persists_after_restart(env):
+    env["auth"].login("manager1", "man12345")
+    archived = env["catalog"].archive_product(1)
+    saved_date = archived.archived_at
+    env["auth"].logout()
+
+    db2 = Database(env["db_file"])
+    auth2 = AuthService(db2, NotificationService(db2))
+    cat2 = CatalogService(db2, auth2)
+    auth2.login("manager1", "man12345")
+
+    reloaded = cat2.get_product_any(1)
+    assert reloaded.is_archived is True
+    assert reloaded.archived_at == saved_date
+
+
+def test_37_archived_product_blocks_new_operations_but_preserves_history(env):
+    env["auth"].login("keeper1", "keep1234")
+    env["stock"].register_incoming(1, 8, "Приход до архивации")
+    env["stock"].register_outgoing(1, 8, "Списание до архивации")
+    env["auth"].logout()
+
+    env["auth"].login("manager1", "man12345")
+    env["catalog"].archive_product(1)
+    env["auth"].logout()
+
+    env["auth"].login("keeper1", "keep1234")
+    with pytest.raises(KeyError):
+        env["stock"].register_incoming(1, 5)
+    assert len(env["stock"].get_movements_history(product_id=1)) == 2
+
+
+def test_38_storekeeper_cannot_archive_or_restore(env):
+    env["auth"].login("keeper1", "keep1234")
+    with pytest.raises(PermissionDeniedError):
+        env["catalog"].archive_product(1)

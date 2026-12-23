@@ -1,6 +1,6 @@
 # Отчёт о тестировании (TEST_REPORT)
 
-Тестирование выполнено с помощью фреймворка `pytest` (`py -m pytest -v`). Всего реализовано **30 автоматизированных тестов**, покрывающих бизнес-логику, валидацию, права доступа, импорт, массовые операции, резервное копирование и веб-интерфейс Flask.
+Тестирование выполнено с помощью фреймворка `pytest` (`py -m pytest -v`). Всего реализовано **38 автоматизированных тестов**, покрывающих бизнес-логику, валидацию, права доступа, архивирование, импорт, массовые операции, резервное копирование и веб-интерфейс Flask.
 
 | № | Тестовый сценарий | Проверяемый модуль / функционал | Ожидаемый результат | Статус |
 |---|---|---|---|---|
@@ -34,3 +34,11 @@
 | 28 | `test_28_bulk_operation_permission_denied` | `BulkService` (полномочия) | Кладовщику запрещена массовая смена категорий | PASSED |
 | 29 | `test_29_backup_creation_and_listing` | `BackupService` (создание копии) | Создание файла резервной копии и отображение в списке | PASSED |
 | 30 | `test_30_backup_restore_and_pre_restore_safety_copy` | `BackupService` (восстановление) | Создание `pre_restore` копии и точный откат состояния БД | PASSED |
+| 31 | `test_31_archive_product_success_and_saves_date` | `CatalogService` (архивирование) | Товар переведён в архив, сохранена дата, скрыт из активных | PASSED |
+| 32 | `test_32_restore_product_from_archive_success` | `CatalogService` (восстановление) | Товар возвращён в активный каталог, `archived_at` очищено | PASSED |
+| 33 | `test_33_cannot_archive_product_with_positive_stock` | Бизнес-ограничения архива | Запрет архивирования товара с ненулевым остатком | PASSED |
+| 34 | `test_34_cannot_archive_already_archived_product` | Бизнес-ограничения архива | Повторное архивирование отклонено (`RuntimeError`) | PASSED |
+| 35 | `test_35_restore_conflict_when_active_duplicate_name_exists` | Проверка конфликтов | Восстановление отклонено при наличии активного дубликата | PASSED |
+| 36 | `test_36_archived_state_persists_after_restart` | `Database` (SQLite) | Архивный статус и дата сохраняются после перезапуска | PASSED |
+| 37 | `test_37_archived_product_blocks_new_operations_but_preserves_history` | Интеграция со складом | Новые операции запрещены, история движений сохранена | PASSED |
+| 38 | `test_38_storekeeper_cannot_archive_or_restore` | RBAC (разграничение прав) | Кладовщик получает `PermissionDeniedError` | PASSED |

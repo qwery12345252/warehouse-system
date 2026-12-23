@@ -1,6 +1,4 @@
 import sqlite3
-from pathlib import Path
-
 
 class Database:
     def __init__(self, db_path: str = "warehouse.db"):
@@ -50,6 +48,7 @@ class Database:
                     min_stock INTEGER NOT NULL,
                     quantity INTEGER NOT NULL DEFAULT 0,
                     is_deleted INTEGER NOT NULL DEFAULT 0,
+                    archived_at TEXT DEFAULT NULL,
                     FOREIGN KEY (category_id) REFERENCES categories(id),
                     FOREIGN KEY (supplier_id) REFERENCES suppliers(id)
                 );
@@ -76,7 +75,7 @@ class Database:
                     FOREIGN KEY (user_id) REFERENCES users(id)
                 );
 
-                                CREATE TABLE IF NOT EXISTS audit_logs (
+                CREATE TABLE IF NOT EXISTS audit_logs (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
                     user_id INTEGER,
                     action TEXT NOT NULL,
@@ -89,6 +88,5 @@ class Database:
                     timestamp TEXT NOT NULL,
                     FOREIGN KEY (user_id) REFERENCES users(id)
                 );
-
                 """
             )

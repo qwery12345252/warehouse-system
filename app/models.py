@@ -58,8 +58,14 @@ class Notification:
 @dataclass
 class AuditLog:
     log_id: int
-    user_id: int
+    user_id: Optional[int]
+    username: str
     action: str
+    entity_type: str
+    entity_id: str
+    status: str
+    old_value: str
+    new_value: str
     details: str
     timestamp: str
 
@@ -102,6 +108,9 @@ class Product:
     price: Union[Decimal, str, int]
     min_stock: int
     quantity: int = 0
+    is_archived: bool = False
+    archived_at: Optional[str] = None
+
 
     def __post_init__(self):
         validate_strict_int(self.product_id, "product_id")

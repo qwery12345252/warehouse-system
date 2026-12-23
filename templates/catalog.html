@@ -4,8 +4,13 @@
 
 <form method="get" style="background: #f8fafc; padding: 10px; border: 1px solid #e2e8f0; margin-bottom: 15px;">
     <input type="text" name="q" value="{{ q }}" placeholder="Поиск по названию, категории, ID...">
+    <select name="archive">
+        <option value="ACTIVE" {% if archive_f == 'ACTIVE' %}selected{% endif %}>Активные товары</option>
+        <option value="ARCHIVED" {% if archive_f == 'ARCHIVED' %}selected{% endif %}>Архив товаров</option>
+        <option value="ALL" {% if archive_f == 'ALL' %}selected{% endif %}>Все (активные + архив)</option>
+    </select>
     <select name="status">
-        <option value="ALL" {% if status_f == 'ALL' %}selected{% endif %}>Все статусы</option>
+        <option value="ALL" {% if status_f == 'ALL' %}selected{% endif %}>Все статусы остатка</option>
         <option value="DEFICIT" {% if status_f == 'DEFICIT' %}selected{% endif %}>Только дефицит</option>
         <option value="NORMAL" {% if status_f == 'NORMAL' %}selected{% endif %}>В норме</option>
     </select>
@@ -59,7 +64,7 @@
 </div>
 {% endif %}
 
-<form method="post" action="{{ url_for('bulk_action_view') }}">
+<form id="bulk-form" method="post" action="{{ url_for('bulk_action_view') }}">
     <div style="background: #eff6ff; padding: 10px; border: 1px solid #bfdbfe; margin-bottom: 10px;">
         <b>Массовые операции с выбранными товарами:</b>
         <select name="bulk_type">
@@ -72,36 +77,52 @@
         </select>
         <button type="submit" onclick="return confirm('Подтвердить выполнение массовой операции для выбранных товаров?')">Выполнить для выбранных</button>
     </div>
-
-    {% if items %}
-    <table>
-        <tr>
-            <th>Выбор</th>
-            <th>ID</th>
-            <th>Наименование</th>
-            <th>Категория</th>
-            <th>Поставщик</th>
-            <th>Цена</th>
-            <th>Остаток</th>
-            <th>Мин. порог</th>
-            <th>Статус</th>
-        </tr>
-        {% for it in items %}
-        <tr>
-            <td><input type="checkbox" name="selected_ids" value="{{ it.id }}"></td>
-            <td>{{ it.id }}</td>
-            <td>{{ it.name }}</td>
-            <td>{{ it.category_name }}</td>
-            <td>{{ it.supplier_name }}</td>
-            <td>{{ "%.2f"|format(it.price) }} руб.</td>
-            <td>{{ it.quantity }}</td>
-            <td>{{ it.min_stock }}</td>
-            <td class="{{ 'badge-def' if it.status == 'ДЕФИЦИТ' else 'badge-ok' }}">{{ it.status }}</td>
-        </tr>
-        {% endfor %}
-    </table>
-    {% else %}
-    <p>Список товаров пуст. Измените параметры фильтрации или добавьте первый товар.</p>
-    {% endif %}
 </form>
+
+{% if items %}
+<table>
+    <tr>
+        <th>Выбор</th>
+        <th>ID</th>
+        <th>Наименование</th>
+        <th>Категория</th>
+        <th>Поставщик</th>
+        <th>Цена</th>
+        <th>Остаток</th>
+        <th>Мин. порог</th>
+        <th>Статус</th>
+        <th>Действия</th>
+    </tr>
+    {% for it in items %}
+    <tr style="{{ 'background:#f1f5f9; color:#64748b;' if it.is_archived else '' }}">
+        <td>
+            {% if not it.is_archived %}
+            <input type="checkbox" form="bulk-form" name="selected_ids" value="{{ it.id }}">
+            {% else %}—{% endif %}
+        </td>
+        <td>{{ it.id }}</td>
+        <td>{{ it.name }}</td>
+        <td>{{ it.category_name }}</td>
+        <td>{{ it.supplier_name }}</td>
+        <td>{{ "%.2f"|format(it.price) }} руб.</td>
+        <td>{{ it.quantity }}</td>
+        <td>{{ it.min_stock }}</td>
+        <td class="{{ 'badge-def' if 'ДЕФИЦИТ' in it.status else 'badge-ok' }}">{{ it.status }}</td>
+        <td>
+            {% if not it.is_archived %}
+            <form method="post" action="{{ url_for('archive_product_view', product_id=it.id) }}" style="display:inline; margin:0;">
+                <button type="submit" style="background:#64748b;" onclick="return confirm('Переместить товар «{{ it.name }}» в архив?')">В архив</button>
+            </form>
+            {% else %}
+            <form method="post" action="{{ url_for('restore_product_view', product_id=it.id) }}" style="display:inline; margin:0;">
+                <button type="submit" style="background:#16a34a;" onclick="return confirm('Восстановить товар «{{ it.name }}» из архива?')">Восстановить</button>
+            </form>
+            {% endif %}
+        </td>
+    </tr>
+    {% endfor %}
+</table>
+{% else %}
+<p>Список товаров пуст. Измените параметры фильтрации или добавьте первый товар.</p>
+{% endif %}
 {% endblock %}

@@ -99,12 +99,14 @@ def catalog_view():
 
     search_q = request.args.get("q", "")
     status_f = request.args.get("status", "ALL")
+    archive_f = request.args.get("archive", "ACTIVE")
     sort_by = request.args.get("sort_by", "id")
     sort_desc = request.args.get("sort_desc") == "1"
 
     result = analytics.query_products(
         search_text=search_q,
         stock_status=status_f,
+        archive_filter=archive_f,
         sort_by=sort_by,
         sort_desc=sort_desc,
     )
@@ -124,10 +126,36 @@ def catalog_view():
         suppliers=suppliers,
         q=search_q,
         status_f=status_f,
+        archive_f=archive_f,
         sort_by=sort_by,
         sort_desc=sort_desc,
         bulk_report=bulk_report,
     )
+
+@app.route("/products/<int:product_id>/archive", methods=["POST"])
+def archive_product_view(product_id: int):
+    _, auth, catalog, *_ = get_services()
+    if not auth.current_user:
+        return redirect(url_for("login_view"))
+    try:
+        reason = request.form.get("reason", "Вывод из ассортимента")
+        prod = catalog.archive_product(product_id, reason=reason)
+        flash(f"Товар '{prod.name}' (ID {product_id}) переведён в архив ({prod.archived_at}).", "success")
+    except Exception as e:
+        flash(f"Не удалось архивировать товар: {e}", "error")
+    return redirect(url_for("catalog_view"))
+
+@app.route("/products/<int:product_id>/restore", methods=["POST"])
+def restore_product_view(product_id: int):
+    _, auth, catalog, *_ = get_services()
+    if not auth.current_user:
+        return redirect(url_for("login_view"))
+    try:
+        prod = catalog.restore_product(product_id)
+        flash(f"Товар '{prod.name}' (ID {product_id}) успешно восстановлен из архива.", "success")
+    except Exception as e:
+        flash(f"Не удалось восстановить товар: {e}", "error")
+    return redirect(url_for("catalog_view", archive="ARCHIVED"))
 
 @app.route("/bulk", methods=["POST"])
 def bulk_action_view():
@@ -187,6 +215,7 @@ def stock_view():
     return render_template("stock.html", user=auth.current_user, products=products, movements=movements)
 
 @app.route("/import", methods=["GET", "POST"])
+@app.route("/import", methods=["GET", "POST"])
 def import_view():
     _, auth, _, _, _, _, importer, _, _ = get_services()
     if not auth.current_user:
@@ -208,14 +237,13 @@ def import_view():
                 if not saved_preview:
                     raise ValueError("Данные для подтверждения импорта устарели. Загрузите файл повторно.")
                 import_report = importer.execute_import(saved_preview)
-                flash(
-                    f"Импорт завершён! Успешно загружено: {import_report['imported_count']}, отклонено: {import_report['rejected_count']}.",
-                    "success" if import_report["imported_count"] > 0 else "info",
-                )
+                msg = f"Импорт завершён! Загружено: {import_report['imported_count']}, отклонено: {import_report['rejected_count']}."
+                flash(msg, "success" if import_report["imported_count"] > 0 else "info")
         except Exception as e:
             flash(f"Ошибка импорта: {e}", "error")
 
     return render_template("import.html", user=auth.current_user, preview=preview, import_report=import_report)
+
 
 @app.route("/analytics")
 def analytics_view():
@@ -301,3 +329,4 @@ def export_csv_view():
 
 if __name__ == "__main__":
     app.run(debug=True, port=5000)
+
