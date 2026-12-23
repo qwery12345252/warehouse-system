@@ -2,15 +2,21 @@
 {% block content %}
 <h2>Аналитика склада за период</h2>
 
-<form method="get" style="margin-bottom: 15px;">
-    <label>С: <input type="date" name="date_from" value="{{ date_from }}"></label>
-    <label>По: <input type="date" name="date_to" value="{{ date_to }}"></label>
-    <button type="submit">Пересчитать</button>
+<form method="get" style="margin-bottom: 15px; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px;">
+    <div>
+        <label>С: <input type="date" name="date_from" value="{{ date_from }}"></label>
+        <label style="margin-left: 8px;">По: <input type="date" name="date_to" value="{{ date_to }}"></label>
+        <button type="submit" style="margin-left: 8px;">Пересчитать</button>
+    </div>
+    <div>
+        <a href="{{ url_for('export_analytics_csv_view', date_from=date_from, date_to=date_to) }}" style="display: inline-block; padding: 7px 14px; background: #16a34a; color: #fff; text-decoration: none; border-radius: 4px; font-weight: 500;">Скачать полную аналитику (CSV)</a>
+    </div>
 </form>
 
 <table>
     <tr><th>Показатель</th><th>Значение</th></tr>
-    <tr><td>Всего позиций (SKU)</td><td>{{ summary.total_sku }}</td></tr>
+    <tr><td>Всего активных позиций (SKU)</td><td>{{ summary.total_sku }}</td></tr>
+    <tr><td>Позиций в архиве</td><td>{{ summary.archived_count }}</td></tr>
     <tr><td>Общая стоимость остатков</td><td><b>{{ summary.total_inventory_value }} руб.</b></td></tr>
     <tr><td>Позиций в дефиците</td><td>{{ summary.deficit_count }}</td></tr>
     <tr><td>Поступления за период</td><td>+{{ summary.period_incoming_qty }} шт.</td></tr>
@@ -22,4 +28,33 @@
 <div style="margin-top: 20px; text-align: center;">
     <img src="data:image/png;base64,{{ chart_b64 }}" alt="Диаграммы аналитики" style="max-width: 100%; border: 1px solid #cbd5e1;">
 </div>
+
+<h3 style="margin-top: 25px;">Полная сводка по категориям</h3>
+<table>
+    <tr><th>Категория</th><th>Количество позиций (SKU)</th><th>Суммарный остаток (шт.)</th><th>Общая стоимость запасов</th></tr>
+    {% for c in summary.categories %}
+    <tr>
+        <td>{{ c.category }}</td>
+        <td>{{ c.sku_count }}</td>
+        <td>{{ c.total_qty }} шт.</td>
+        <td>{{ c.total_value }} руб.</td>
+    </tr>
+    {% endfor %}
+</table>
+
+<h3 style="margin-top: 25px;">Полная аналитика движения по всем товарам за период ({{ summary.period }})</h3>
+<table>
+    <tr><th>ID</th><th>Наименование</th><th>Категория</th><th>Поступило</th><th>Списано</th><th>Текущий остаток</th><th>Стоимость остатка</th></tr>
+    {% for p in summary.all_products_analytics %}
+    <tr>
+        <td>{{ p.product_id }}</td>
+        <td>{{ p.product_name }}</td>
+        <td>{{ p.category_name }}</td>
+        <td>+{{ p.in_qty }} шт.</td>
+        <td>-{{ p.out_qty }} шт.</td>
+        <td>{{ p.current_qty }} шт.</td>
+        <td>{{ p.total_value }} руб.</td>
+    </tr>
+    {% endfor %}
+</table>
 {% endblock %}

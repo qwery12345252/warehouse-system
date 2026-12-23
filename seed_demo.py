@@ -12,14 +12,13 @@ def populate_database(db_path: str = "warehouse.db", reset: bool = False):
         os.remove(db_path)
 
     db = Database(db_path)
-
     notif = NotificationService(db)
     auth = AuthService(db, notif)
     catalog = CatalogService(db, auth)
     stock = StockService(db, catalog, auth, notif)
 
     # Пользователи
-    auth.register_user("admin", "admin123", "Иванов Андрей (Админ)", "admin@warehouse.ru", "admin")
+    auth.register_user("admin", "admin123", "Валов Андрей (Админ)", "admin@warehouse.ru", "admin")
     auth.register_user("keeper", "keep1234", "Петров Сергей (Кладовщик)", "keeper@warehouse.ru", "storekeeper")
     auth.register_user("manager", "man12345", "Смирнова Анна (Менеджер)", "manager@warehouse.ru", "manager")
 
@@ -87,10 +86,9 @@ def populate_database(db_path: str = "warehouse.db", reset: bool = False):
         if qty_out > 0:
             stock.register_outgoing(pid, qty_out, "Отгрузка по заказам")
 
-    # Демонстрационное изменение цены для фиксации old_value -> new_value в журнале действий
     catalog.update_product_price(101, Decimal("8200.00"))
     auth.logout()
     print("База данных успешно заполнена 32 товарами и историей операций!")
 
 if __name__ == "__main__":
-    populate_database()
+    populate_database(reset=True)

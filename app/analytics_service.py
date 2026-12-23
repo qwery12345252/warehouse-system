@@ -16,8 +16,8 @@ class AnalyticsService:
         search_text: str = "",
         category_id: Optional[int] = None,
         supplier_id: Optional[int] = None,
-        stock_status: str = "ALL",      # ALL | DEFICIT | NORMAL | ZERO
-        archive_filter: str = "ACTIVE", # ACTIVE | ARCHIVED | ALL
+        stock_status: str = "ALL",
+        archive_filter: str = "ACTIVE",
         min_price: Optional[Decimal] = None,
         max_price: Optional[Decimal] = None,
         sort_by: str = "id",
@@ -79,7 +79,7 @@ class AnalyticsService:
                 continue
 
             is_arch = bool(r["is_deleted"])
-            status_label = "ДЕФИЦИТ" if r["quantity"] < r["min_stock"] else "В норме"
+            status_label = "Дефицит" if r["quantity"] < r["min_stock"] else "В норме"
             items.append({
                 "id": r["id"],
                 "name": r["name"],
@@ -92,7 +92,7 @@ class AnalyticsService:
                 "quantity": r["quantity"],
                 "is_archived": is_arch,
                 "archived_at": r["archived_at"] or "-",
-                "status": f"В АРХИВЕ ({r['archived_at']})" if is_arch else status_label,
+                "status": f"В архиве ({r['archived_at']})" if is_arch else status_label,
                 "total_value": (price * Decimal(r["quantity"])).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP),
             })
 
@@ -150,10 +150,41 @@ class AnalyticsService:
             if products else Decimal("0.00")
         )
 
+        product_stats: Dict[int, Dict[str, Any]] = {}
+        for p in products:
+            product_stats[p["id"]] = {
+                "product_id": p["id"],
+                "product_name": p["name"],
+                "category_name": p["category_name"],
+                "in_qty": 0,
+                "out_qty": 0,
+                "current_qty": p["quantity"],
+                "total_value": (Decimal(p["price"]) * Decimal(p["quantity"])).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP),
+            }
+
         out_by_product: Dict[str, int] = {}
         for m in movements:
-            if m["movement_type"] == "out":
+            pid = m["product_id"]
+            if pid not in product_stats:
+                product_stats[pid] = {
+                    "product_id": pid,
+                    "product_name": m["product_name"],
+                    "category_name": "Архив",
+                    "in_qty": 0,
+                    "out_qty": 0,
+                    "current_qty": 0,
+                    "total_value": Decimal("0.00"),
+                }
+            if m["movement_type"] == "in":
+                product_stats[pid]["in_qty"] += m["amount"]
+            elif m["movement_type"] == "out":
+                product_stats[pid]["out_qty"] += m["amount"]
                 out_by_product[m["product_name"]] = out_by_product.get(m["product_name"], 0) + m["amount"]
+
+        all_products_analytics = sorted(
+            product_stats.values(),
+            key=lambda x: (-x["out_qty"], x["product_id"]),
+        )
 
         top_product = (
             max(out_by_product.items(), key=lambda x: x[1]) if out_by_product else ("Нет отгрузок", 0)
@@ -181,6 +212,7 @@ class AnalyticsService:
             "average_price": avg_price,
             "top_demanded_product": f"{top_product[0]} ({top_product[1]} шт.)",
             "categories": list(by_category.values()),
+            "all_products_analytics": all_products_analytics,
             "top_outgoing_map": dict(sorted(out_by_product.items(), key=lambda x: x[1], reverse=True)[:5]),
         }
 
@@ -204,7 +236,7 @@ class AnalyticsService:
             names = [n[:16] + "…" if len(n) > 16 else n for n in top_map.keys()]
             counts = list(top_map.values())
             bars = ax2.bar(names, counts, color="#2563EB")
-            ax2.set_title(f"Топ отгружаемых товаров ({summary['period']})", fontsize=10, fontweight="bold")
+            ax2.set_title(f"Топ-5 отгружаемых товаров ({summary['period']})", fontsize=10, fontweight="bold")
             ax2.set_ylabel("Списано, шт.")
             ax2.tick_params(axis="x", rotation=20)
             for bar in bars:
@@ -212,7 +244,7 @@ class AnalyticsService:
                 ax2.text(bar.get_x() + bar.get_width() / 2, h, f"{int(h)}", ha="center", va="bottom", fontsize=8)
         else:
             ax2.text(0.5, 0.5, "Нет списаний за выбранный период", ha="center", va="center")
-            ax2.set_title("Топ отгружаемых товаров", fontsize=10)
+            ax2.set_title("Топ-5 отгружаемых товаров", fontsize=10)
 
         plt.tight_layout()
         return fig

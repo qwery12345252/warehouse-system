@@ -2,31 +2,36 @@
 {% block content %}
 <h2>Каталог товаров</h2>
 
-<form method="get" style="background: #f8fafc; padding: 10px; border: 1px solid #e2e8f0; margin-bottom: 15px;">
-    <input type="text" name="q" value="{{ q }}" placeholder="Поиск по названию, категории, ID...">
-    <select name="archive">
-        <option value="ACTIVE" {% if archive_f == 'ACTIVE' %}selected{% endif %}>Активные товары</option>
-        <option value="ARCHIVED" {% if archive_f == 'ARCHIVED' %}selected{% endif %}>Архив товаров</option>
-        <option value="ALL" {% if archive_f == 'ALL' %}selected{% endif %}>Все (активные + архив)</option>
-    </select>
-    <select name="status">
-        <option value="ALL" {% if status_f == 'ALL' %}selected{% endif %}>Все статусы остатка</option>
-        <option value="DEFICIT" {% if status_f == 'DEFICIT' %}selected{% endif %}>Только дефицит</option>
-        <option value="NORMAL" {% if status_f == 'NORMAL' %}selected{% endif %}>В норме</option>
-    </select>
-    <select name="sort_by">
-        <option value="id" {% if sort_by == 'id' %}selected{% endif %}>Сорт: ID</option>
-        <option value="name" {% if sort_by == 'name' %}selected{% endif %}>Сорт: Название</option>
-        <option value="price" {% if sort_by == 'price' %}selected{% endif %}>Сорт: Цена</option>
-        <option value="quantity" {% if sort_by == 'quantity' %}selected{% endif %}>Сорт: Остаток</option>
-    </select>
-    <label><input type="checkbox" name="sort_desc" value="1" {% if sort_desc %}checked{% endif %}> По убыванию</label>
-    <button type="submit">Применить</button>
-    <a href="{{ url_for('catalog_view') }}" style="margin-left: 8px;">Сбросить</a>
+<form method="get" style="background: #f8fafc; padding: 12px; border: 1px solid #e2e8f0; margin-bottom: 15px; display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;">
+    <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+        <input type="text" name="q" value="{{ q }}" placeholder="Поиск по названию, категории, ID...">
+        <select name="archive">
+            <option value="ACTIVE" {% if archive_f == 'ACTIVE' %}selected{% endif %}>Активные товары</option>
+            <option value="ARCHIVED" {% if archive_f == 'ARCHIVED' %}selected{% endif %}>Архив товаров</option>
+            <option value="ALL" {% if archive_f == 'ALL' %}selected{% endif %}>Все (активные + архив)</option>
+        </select>
+        <select name="status">
+            <option value="ALL" {% if status_f == 'ALL' %}selected{% endif %}>Все статусы остатка</option>
+            <option value="DEFICIT" {% if status_f == 'DEFICIT' %}selected{% endif %}>Только дефицит</option>
+            <option value="NORMAL" {% if status_f == 'NORMAL' %}selected{% endif %}>В норме</option>
+        </select>
+        <select name="sort_by">
+            <option value="id" {% if sort_by == 'id' %}selected{% endif %}>Сорт: ID</option>
+            <option value="name" {% if sort_by == 'name' %}selected{% endif %}>Сорт: Название</option>
+            <option value="price" {% if sort_by == 'price' %}selected{% endif %}>Сорт: Цена</option>
+            <option value="quantity" {% if sort_by == 'quantity' %}selected{% endif %}>Сорт: Остаток</option>
+        </select>
+        <label><input type="checkbox" name="sort_desc" value="1" {% if sort_desc %}checked{% endif %}> По убыванию</label>
+    </div>
+
+    <div style="display: flex; flex-direction: column; gap: 4px; min-width: 120px;">
+        <button type="submit" style="width: 100%; margin: 0;">Применить</button>
+        <a href="{{ url_for('catalog_view') }}" style="display: block; text-align: center; padding: 5px 10px; background: #e2e8f0; color: #1e293b; text-decoration: none; border-radius: 4px; font-size: 13px;">Сбросить</a>
+    </div>
 </form>
 
 <details style="margin-bottom: 15px; border: 1px solid #cbd5e1; padding: 10px;">
-    <summary style="cursor: pointer; font-weight: bold;">+ Добавить или редактировать товар</summary>
+    <summary style="cursor: pointer; font-weight: bold;">Добавить или редактировать товар</summary>
     <form method="post" style="margin-top: 10px;">
         <select name="form_action">
             <option value="create">Создать новый товар</option>
@@ -107,7 +112,7 @@
         <td>{{ "%.2f"|format(it.price) }} руб.</td>
         <td>{{ it.quantity }}</td>
         <td>{{ it.min_stock }}</td>
-        <td class="{{ 'badge-def' if 'ДЕФИЦИТ' in it.status else 'badge-ok' }}">{{ it.status }}</td>
+        <td class="{{ 'badge-def' if 'Дефицит' in it.status else 'badge-ok' }}">{{ it.status }}</td>
         <td>
             {% if not it.is_archived %}
             <form method="post" action="{{ url_for('archive_product_view', product_id=it.id) }}" style="display:inline; margin:0;">

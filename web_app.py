@@ -215,7 +215,6 @@ def stock_view():
     return render_template("stock.html", user=auth.current_user, products=products, movements=movements)
 
 @app.route("/import", methods=["GET", "POST"])
-@app.route("/import", methods=["GET", "POST"])
 def import_view():
     _, auth, _, _, _, _, importer, _, _ = get_services()
     if not auth.current_user:
@@ -244,7 +243,6 @@ def import_view():
 
     return render_template("import.html", user=auth.current_user, preview=preview, import_report=import_report)
 
-
 @app.route("/analytics")
 def analytics_view():
     _, auth, _, _, _, analytics, *_ = get_services()
@@ -269,6 +267,22 @@ def analytics_view():
         date_to=date_to,
         chart_b64=chart_b64,
     )
+
+@app.route("/export/analytics")
+def export_analytics_csv_view():
+    _, auth, _, _, reports, analytics, *_ = get_services()
+    if not auth.current_user:
+        return redirect(url_for("login_view"))
+    try:
+        date_from = request.args.get("date_from", "2026-01-01")
+        date_to = request.args.get("date_to", "2026-12-31")
+        summary = analytics.get_analytics_summary(date_from, date_to)
+        filepath = "warehouse_analytics_full.csv"
+        reports.export_analytics_csv(summary, filepath)
+        return send_file(filepath, as_attachment=True, download_name=f"analytics_{date_from}_{date_to}.csv")
+    except Exception as e:
+        flash(str(e), "error")
+        return redirect(url_for("analytics_view"))
 
 @app.route("/backups", methods=["GET", "POST"])
 def backups_view():

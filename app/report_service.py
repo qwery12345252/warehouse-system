@@ -52,9 +52,10 @@ class ReportService:
         try:
             with open(filepath, mode="w", newline="", encoding="utf-8-sig") as f:
                 writer = csv.writer(f, delimiter=";")
-                writer.writerow(["Аналитический отчёт склада за период", summary["period"]])
+                writer.writerow(["Полный аналитический отчёт склада за период", summary["period"]])
                 writer.writerow(["Показатель", "Значение"])
-                writer.writerow(["Всего позиций (SKU)", summary["total_sku"]])
+                writer.writerow(["Всего активных позиций (SKU)", summary["total_sku"]])
+                writer.writerow(["Позиций в архиве", summary.get("archived_count", 0)])
                 writer.writerow(["Общая стоимость запасов (руб.)", f"{summary['total_inventory_value']:.2f}"])
                 writer.writerow(["Позиций в дефиците", summary["deficit_count"]])
                 writer.writerow(["Поступления за период (шт.)", summary["period_incoming_qty"]])
@@ -71,10 +72,23 @@ class ReportService:
                         cat["total_qty"],
                         f"{cat['total_value']:.2f}",
                     ])
+                writer.writerow([])
+                writer.writerow(["Полная статистика движения по всем товарам за период"])
+                writer.writerow(["ID", "Наименование", "Категория", "Поступило (шт.)", "Списано (шт.)", "Текущий остаток (шт.)", "Стоимость остатка (руб.)"])
+                for p in summary.get("all_products_analytics", []):
+                    writer.writerow([
+                        p["product_id"],
+                        p["product_name"],
+                        p["category_name"],
+                        p["in_qty"],
+                        p["out_qty"],
+                        p["current_qty"],
+                        f"{p['total_value']:.2f}",
+                    ])
         except OSError as e:
             raise RuntimeError(f"Ошибка формирования аналитического отчёта '{filepath}': {e}")
 
         self.auth.log_action(
-            user.user_id, "EXPORT_ANALYTICS", f"Выгружен аналитический отчёт за {summary['period']}", "Report", filepath, "SUCCESS"
+            user.user_id, "EXPORT_ANALYTICS", f"Выгружен полный аналитический отчёт за {summary['period']}", "Report", filepath, "SUCCESS"
         )
         return filepath

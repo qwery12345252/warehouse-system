@@ -8,7 +8,7 @@
         nav { background: #1e293b; color: #fff; padding: 12px 24px; display: flex; justify-content: space-between; align-items: center; }
         nav a { color: #e2e8f0; text-decoration: none; margin-right: 18px; font-weight: 500; }
         nav a:hover { color: #38bdf8; }
-        .container { max-width: 1150px; margin: 20px auto; background: #fff; padding: 20px; border-radius: 6px; box-shadow: 0 1px 4px rgba(0,0,0,0.08); }
+        .container { max-width: 1180px; margin: 20px auto; background: #fff; padding: 20px; border-radius: 6px; box-shadow: 0 1px 4px rgba(0,0,0,0.08); }
         table { width: 100%; border-collapse: collapse; margin-top: 12px; font-size: 14px; }
         th, td { border: 1px solid #cbd5e1; padding: 8px 10px; text-align: left; }
         th { background: #f1f5f9; }
@@ -19,8 +19,16 @@
         input, select, button { padding: 6px 10px; margin: 3px 0; border: 1px solid #94a3b8; border-radius: 4px; }
         button { background: #2563eb; color: #fff; border: none; cursor: pointer; }
         button:hover { background: #1d4ed8; }
-        .badge-def { color: #dc2626; font-weight: bold; }
-        .badge-ok { color: #16a34a; font-weight: bold; }
+        .badge-def, .badge-ok {
+            font-family: Segoe UI, sans-serif;
+            font-size: 14px;
+            font-weight: 600;
+            text-transform: none;
+            letter-spacing: normal;
+            white-space: nowrap;
+        }
+        .badge-def { color: #dc2626; }
+        .badge-ok { color: #16a34a; }
     </style>
 </head>
 <body>
